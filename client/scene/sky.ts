@@ -94,7 +94,7 @@ function skyGradient(g: CanvasRenderingContext2D, h: number, [c0, c1, c2]: SkyCo
 
 export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: number, sky: Sky): void {
   const { hour, night } = sky;
-  const [c0, c1] = sky.colors;
+  const c1 = sky.colors[1];
   g.fillStyle = skyGradient(g, h, sky.colors);
   g.fillRect(0, 0, w, h);
 
@@ -107,22 +107,11 @@ export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: nu
     g.fill();
   }
 
-  // Sun or moon along an arc over the day or the night.
-  const isNight = hour >= 18 || hour < 6;
-  const p = isNight ? ((hour + 6) % 24) / 12 : (hour - 6) / 12;
-  const bx = w * (0.08 + 0.84 * p);
-  const by = h * (0.62 - Math.sin(p * Math.PI) * 0.5);
-  if (isNight) {
-    glow(g, bx, by, 120, '#cfd8ff', 0.25 * night + 0.05);
-    g.fillStyle = '#fff6dc';
-    g.beginPath();
-    g.arc(bx, by, 26, 0, TAU);
-    g.fill();
-    g.fillStyle = c0;
-    g.beginPath();
-    g.arc(bx + 11, by - 7, 23, 0, TAU);
-    g.fill();
-  } else {
+  // Sun along an arc over the day.
+  if (hour >= 6 && hour < 18) {
+    const p = (hour - 6) / 12;
+    const bx = w * (0.08 + 0.84 * p);
+    const by = h * (0.62 - Math.sin(p * Math.PI) * 0.5);
     glow(g, bx, by, 170, '#fff0b8', 0.55);
     g.fillStyle = '#fff3c4';
     g.beginPath();
