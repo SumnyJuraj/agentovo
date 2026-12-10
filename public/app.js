@@ -2,7 +2,8 @@
 /* Agentovo – a fairy-tale 2.5D village. Each terminal with an agent = one floating island with an office. */
 
 // ───────────────────────── helpers ─────────────────────────
-const TAU = Math.PI * 2, TW = 32, TH = 16, N = 10, WH = 118, M = 0.9, CS = 1.55; // CS = character scale
+const RUG = [5.6, 6.0]; // centre of the rug / rune circle
+const TAU = Math.PI * 2, TW = 32, TH = 16, N = 12, WH = 118, M = 0.9, CS = 1.55; // CS = character scale
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -175,19 +176,20 @@ const ST = {
   research: { x: 3.35, y: 2.2, face: 1, pose: 'telescope', glasses: 1 },
   globe: { x: 2.5, y: 2.1, face: 1, pose: 'magnify', glasses: 1 },
   bash: { x: 2.25, y: 8.5, face: -1, pose: 'type', sit: 21 },
-  viewing: { x: 9.0, y: 4.75, face: 1, pose: 'magnify', glasses: 1 },
+  viewing: { x: 10.75, y: 3.2, face: 1, pose: 'magnify', glasses: 1 },
   planning: { x: 6.4, y: 1.6, face: 1, pose: 'chalk' },
   magic: { x: 8.4, y: 1.9, face: 1, pose: 'wand' },
   mail: { x: 3.7, y: 1.5, face: 1, pose: 'letter' },
-  summon: { x: 4.4, y: 4.2, face: 1, pose: 'wand' },
-  asking: { x: 5.8, y: 8.7, face: 1, pose: 'wave' },
-  lounge: { x: 7.6, y: 6.75, face: -1, pose: 'book', sit: 19 },
-  celebrate: { x: 4.8, y: 6.2, face: 1, pose: 'cheer' },
-  sleep: { x: 8.62, y: 9.25, face: 1, pose: 'walk', bed: 1 },
-  thinking: { x: 4.6, y: 6.2, face: 1, pose: 'chin' },
+  summon: { x: 5.0, y: 4.75, face: 1, pose: 'wand' },
+  asking: { x: 6.6, y: 9.9, face: 1, pose: 'wave' },
+  lounge: { x: 8.5, y: 10.35, face: -1, pose: 'book', sit: 19 },
+  celebrate: { x: 5.5, y: 6.9, face: 1, pose: 'cheer' },
+  sleep: { x: 10.87, y: 8.25, face: 1, pose: 'walk', bed: 1 },
+  wake: { x: 9.65, y: 7.9, face: -1, pose: 'stretch' },
+  thinking: { x: 5.3, y: 6.9, face: 1, pose: 'chin' },
   compact: { x: 5, y: 5.6, face: 1, pose: 'broom', wander: 1 },
-  arrive: { x: 4.6, y: 6.4, face: 1, pose: 'wave' },
-  leave: { x: 6.2, y: 9.6, face: 1, pose: 'wave' },
+  arrive: { x: 5.3, y: 7.1, face: 1, pose: 'wave' },
+  leave: { x: 7.0, y: 11.7, face: 1, pose: 'wave' },
 };
 function stationFor(a, sub) {
   if (a === 'idle') return ST.sleep;
@@ -254,7 +256,7 @@ function createRoom(s) {
     codeW: Array.from({ length: 16 }, () => [4 + rand() * 14, rand() * 6, hsl(rand() * 360, 70, 72)]),
     x: st.x, y: st.y, face: 1, walking: false, vact: 'arrive', vsince: 0,
     seq: -1, recvAt: 0, born: performance.now(), particles: [], bird: null, emitAcc: {}, letterUntil: 0,
-    dark: 0, kids: new Map(), flyers: [], bug: null, lastErr: 0,
+    dark: 0, kids: new Map(), flyers: [], bug: null, lastErr: 0, sitZ: 0, wakeUntil: 0, glassAt: 0, prevVact: '', wasInBed: false,
     wanderAt: 0, tx: st.x, ty: st.y, phase: rand() * TAU, data: s, endRecv: 0, focusHit: null,
   };
 }
@@ -343,7 +345,7 @@ function drawEffortGauge(x, y, effort, t, thinking) {
 // height of the top of the head above the feet (unscaled) – for bubbles
 const charTop = (K) => 5 * PH + (K.lvl === 1 ? 8 : K.lvl >= 4 ? 13 : 0);
 const gx = (x) => (x - 9) * PW, gy = (y) => (y - 5) * PH;
-function pxr(x, y, w, h, color, dx = 0, dy = 0) { ctx.fillStyle = color; ctx.fillRect(gx(x) + dx, gy(y) + dy, w * PW, h * PH); }
+function pxr(x, y, w, h, color, dx = 0, dy = 0, pad = 0) { ctx.fillStyle = color; ctx.fillRect(gx(x) + dx - pad, gy(y) + dy - pad, w * PW + 2 * pad, h * PH + 2 * pad); }
 
 // Arms: [x, y, w, h] in the grid for the back (left) and front (right) arm, per activity.
 function clawdArms(pose, t, walking) {
@@ -352,6 +354,8 @@ function clawdArms(pose, t, walking) {
   switch (pose) {
     case 'type': { const a = Math.sin(t * 17) > 0 ? 0.35 : 0, b = Math.sin(t * 17 + 2) > 0 ? 0.35 : 0; return [[1, 2.4 + a, 2, 1], [15, 2.4 + b, 2, 1]]; }
     case 'wave': return [B, [15, -1.1 + (Math.sin(t * 9) > 0 ? 0.35 : 0), 1, 2]];
+    case 'stretch': { return [[1.6, -1.6 + Math.sin(t * 2) * 0.2, 1, 2.2], [15.4, -1.6 + Math.sin(t * 2 + 1) * 0.2, 1, 2.2]]; }
+    case 'scratch': return [B, [14.6, -0.9 + (Math.sin(t * 22) > 0 ? 0.25 : 0), 1, 2]];
     case 'cheer': { const u = Math.sin(t * 10) > 0 ? 0.4 : 0; return [[2, -1.2 + u, 1, 2], [15, -1.2 + (0.4 - u), 1, 2]]; }
     case 'magnify': return [B, [15, 1 + Math.sin(t * 2.6) * 0.25, 2, 1]];
     case 'telescope': return [B, [15, 0.2, 2, 1]];
@@ -382,7 +386,7 @@ function drawClaude(o) {
   if (!o.sit) { ctx.fillStyle = 'rgba(50,25,60,.24)'; ctx.beginPath(); ctx.ellipse(0, 0, 8 * PW - hover * 0.4, 4.2, 0, 0, TAU); ctx.fill(); }
   if (o.face < 0) ctx.scale(-1, 1);
   const bob = o.walking && !hover ? -Math.abs(Math.sin(t * 11)) * 2 : 0;
-  const jump = pose === 'cheer' ? -Math.abs(Math.sin(t * 8)) * 7 : 0;
+  const jump = (pose === 'cheer' ? -Math.abs(Math.sin(t * 8)) * 7 : 0) - (o.jolt || 0) * 9 + (pose === 'stretch' ? -1.5 : 0);
   ctx.translate(0, bob - hover + jump + (o.sit ? PH * 0.6 : 0));
 
   if (K.aura) {
@@ -402,9 +406,10 @@ function drawClaude(o) {
   });
   const parts = [...CLAWD_BODY, ...legs, ab, af];
   // 1) depth: a dark copy shifted back-up (voxel look)
-  for (const [x, y, w, h] of parts) pxr(x, y, w, h, side, DEPTH, -DEPTH);
+  const seam = 0.22;                                                  // overlap cells → no hairline seams when zoomed
+  for (const [x, y, w, h] of parts) pxr(x, y, w, h, side, DEPTH, -DEPTH, seam);
   // 2) front face
-  for (const [x, y, w, h] of parts) pxr(x, y, w, h, col);
+  for (const [x, y, w, h] of parts) pxr(x, y, w, h, col, 0, 0, seam);
   // 3) light top edges
   for (const [x, y, w] of [[3, 0, 12], [ab[0], ab[1], ab[2]], [af[0], af[1], af[2]]]) pxr(x, y, w, 0.16, top);
   // eyes (tall dark rectangles)
@@ -417,6 +422,7 @@ function drawClaude(o) {
     else { pxr(ex, ey, 1, 1, ink); pxr(ex + 0.55, ey + 0.1, 0.3, 0.18, 'rgba(255,255,255,.55)'); }
   }
 
+  if (o.mouth === 'o') { pxr(8.4, 2.25, 1.2, 0.9, ink); pxr(8.6, 2.75, 0.8, 0.3, '#e0435a'); }
   // accessories per model
   if (K.lvl === 1) { // sprout and blush
     const sw = Math.sin(t * 2) * 0.15;
@@ -442,9 +448,13 @@ function drawClaude(o) {
     ctx.globalCompositeOperation = 'source-over';
   }
   if (o.glasses && K.lvl <= 2) { // reading glasses
+    const gk = o.glassK ?? 1, gdy = -(1 - ease(gk)) * 9;                // they slide down from the forehead
+    ctx.save(); ctx.globalAlpha *= 0.3 + 0.7 * gk; ctx.translate(0, gdy);
     ctx.strokeStyle = '#6b3f1f'; ctx.lineWidth = 0.9;
     ctx.strokeRect(gx(4.6), gy(0.8), 1.8 * PW, 1.4 * PH); ctx.strokeRect(gx(11.6), gy(0.8), 1.8 * PW, 1.4 * PH);
     ctx.beginPath(); ctx.moveTo(gx(6.4), gy(1.3)); ctx.lineTo(gx(11.6), gy(1.3)); ctx.stroke();
+    ctx.fillStyle = 'rgba(220,240,255,.25)'; ctx.fillRect(gx(4.6), gy(0.8), 1.8 * PW, 1.4 * PH); ctx.fillRect(gx(11.6), gy(0.8), 1.8 * PW, 1.4 * PH);
+    ctx.restore();
   }
 
   // props in the front hand
@@ -564,13 +574,34 @@ function drawFloor(r, t, v) {
   for (let y = 0.62; y < N; y += 0.62) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(N, y); ctx.stroke(); }
   for (let i = 0; i < 16; i++) { const y = Math.floor(i * 1.0) * 0.62, x = ((i * 3.7) % 9) + 0.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 0.62); ctx.stroke(); }
   // rug
-  const cx = 5, cy = 5.4;
+  const [cx, cy] = RUG;
   ctx.fillStyle = T(r.pal.rug); ctx.beginPath(); ctx.arc(cx, cy, 2.3, 0, TAU); ctx.fill();
   ctx.strokeStyle = T(lt(r.pal.rug, 0.4)); ctx.lineWidth = 0.1; ctx.beginPath(); ctx.arc(cx, cy, 2.0, 0, TAU); ctx.stroke();
   ctx.strokeStyle = T(r.pal.rug2); ctx.lineWidth = 0.14; ctx.beginPath(); ctx.arc(cx, cy, 1.45, 0, TAU); ctx.stroke();
   ctx.fillStyle = T(lt(r.pal.rug, 0.3)); ctx.beginPath(); ctx.arc(cx, cy, 0.5, 0, TAU); ctx.fill();
   ctx.strokeStyle = T(lt(r.pal.rug, 0.35)); ctx.lineWidth = 0.05;
   for (let a = 0; a < TAU; a += TAU / 36) { ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 2.3, cy + Math.sin(a) * 2.3); ctx.lineTo(cx + Math.cos(a) * 2.48, cy + Math.sin(a) * 2.48); ctx.stroke(); }
+  // contact shadows under furniture (soft: three growing layers)
+  ctx.fillStyle = 'rgba(70,35,40,.07)';
+  for (const [x, y, w, d] of FOOTPRINTS) for (let k = 0; k < 3; k++) { const g = 0.06 + k * 0.09; ctx.fillRect(x - g + 0.12, y - g + 0.12, w + 2 * g, d + 2 * g); }
+  // sun / moon beam through the window, sliding with the real time of day
+  const day = 1 - NIGHT, sun = clamp((HOUR - 6) / 12, 0, 1), shift = (0.5 - sun) * 3.2, len = 2.2 + Math.abs(0.5 - sun) * 3.5;
+  const beamA = day > 0.2 ? 0.2 * day : 0.11 * NIGHT, beamC = day > 0.2 ? '255,226,160' : '170,190,255';
+  if (r.dark < 0.9) {
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [u0, u1] of [[2.45, 3.62], [3.74, 4.92]]) {
+      const g = ctx.createLinearGradient(0, 0.2, 0, len); g.addColorStop(0, `rgba(${beamC},${beamA})`); g.addColorStop(1, `rgba(${beamC},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(u0, 0.15); ctx.lineTo(u1, 0.15); ctx.lineTo(u1 + shift, len); ctx.lineTo(u0 + shift, len); ctx.closePath(); ctx.fill();
+    }
+    // warm light pools at night (lamp, monitor, terminal)
+    const lit = 1 - 0.9 * r.dark;
+    for (const [x, y, rad, c, k] of [[9.6, 9.25, 2.6, '255,200,120', 0.22], [1.6, 5.2, 1.6, '127,200,255', v.act === 'coding' ? 0.2 : 0.06], [1.6, 8.5, 1.5, '93,255,154', v.act === 'bash' ? 0.16 : 0.04]]) {
+      const a = k * (0.35 + 0.65 * NIGHT) * lit; if (a < 0.01) continue;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, rad); g.addColorStop(0, `rgba(${c},${a})`); g.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+  }
   // rune circle (subagents)
   const si = v.summonGlow;
   if (si > 0.02) {
@@ -694,6 +725,31 @@ function drawWalls(r, t, v) {
   ctx.restore();
 }
 
+// Footprints of big furniture (for contact shadows): [x, y, w, d]
+const FOOTPRINTS = [[0, 0.5, 0.85, 2.4], [0, 4.0, 1.5, 2.65], [0, 7.4, 1.35, 2.2], [7.9, 9.6, 1.25, 1.25], [9.35, 9.0, 0.5, 0.5], [10.0, 6.42, 1.75, 2.38], [2.25, 0.75, 0.35, 0.35], [0.25, 3.15, 0.55, 0.55], [0.45, 10.45, 0.6, 0.6]];
+
+// A potted plant that grows with every finished task (Stop events): sprout → bush → flowering.
+function drawGrowingPlant(r, t, x, y) {
+  const n = (r.data && r.data.done) || 0, stage = Math.min(5, n);
+  box(x - 0.3, y - 0.3, 0, 0.6, 0.6, 14, '#d9825b');
+  box(x - 0.34, y - 0.34, 14, 0.68, 0.68, 3, '#c46f4b');
+  const [px, py] = P(x, y, 17);
+  ctx.fillStyle = T('#6b4a35'); ctx.beginPath(); ctx.ellipse(px, py, 8, 4, 0, 0, TAU); ctx.fill();
+  const h = 6 + stage * 6, sway = Math.sin(t * 1.3) * (1 + stage * 0.3);
+  ctx.strokeStyle = T('#4f9a3c'); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(px, py); ctx.quadraticCurveTo(px + sway, py - h * 0.6, px + sway * 1.4, py - h); ctx.stroke();
+  ctx.fillStyle = T('#6cbf4f');
+  const leaves = 2 + stage * 2;
+  for (let k = 0; k < leaves; k++) {
+    const f = (k + 1) / (leaves + 1), side = k % 2 ? 1 : -1, lx = px + sway * f * 1.4 + side * (3 + stage * 0.6), ly = py - h * f;
+    ctx.beginPath(); ctx.ellipse(lx, ly, 2.2 + stage * 0.35, 4 + stage * 0.4, side * 0.9, 0, TAU); ctx.fill();
+  }
+  if (stage >= 3) for (let k = 0; k < stage - 2; k++) {                   // blossoms
+    const a = k * 2.1 + 0.6, bx = px + sway * 1.3 + Math.cos(a) * 5, by = py - h + 2 + Math.sin(a) * 3;
+    ctx.fillStyle = T(['#ff8fab', '#ffd36b', '#c79bff'][k % 3]); ctx.beginPath(); ctx.arc(bx, by, 2.4, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#fff3b0'; ctx.fillRect(bx - 0.6, by - 0.6, 1.2, 1.2);
+  }
+}
+
 // Furniture: array of [depth, draw fn] – sorted together with the character.
 function furniture(r, t, v) {
   const L = [];
@@ -805,37 +861,34 @@ function furniture(r, t, v) {
     ctx.lineCap = 'butt';
   });
 
-  add(13.7, () => { box(7.05, 6.0, 16, 1.15, 0.28, 32, r.pal.arm); box(7.0, 6.1, 16, 0.22, 1.15, 12, r.pal.arm); }); // backrest + left armrest
-  add(13.9, () => { box(7.05, 6.1, 0, 1.15, 1.15, 16, dk(r.pal.arm, 0.1)); box(7.2, 6.3, 16, 0.85, 0.95, 4, lt(r.pal.arm, 0.2)); });
-  add(14.8, () => box(8.0, 6.1, 16, 0.22, 1.15, 12, r.pal.arm));
-  add(13.6, () => { // side table with lamp
-    box(8.45, 5.1, 0, 0.5, 0.5, 22, '#9c6b45');
-    const [lx, ly] = P(8.7, 5.35, 22);
+  // ── rest zone (front right): armchair, lamp, bed ──
+  add(18.2, () => { box(7.95, 9.6, 16, 1.15, 0.28, 32, r.pal.arm); box(7.9, 9.7, 16, 0.22, 1.15, 12, r.pal.arm); }); // backrest + left armrest
+  add(18.4, () => { box(7.95, 9.7, 0, 1.15, 1.15, 16, dk(r.pal.arm, 0.1)); box(8.1, 9.9, 16, 0.85, 0.95, 4, lt(r.pal.arm, 0.2)); });
+  add(19.3, () => box(8.9, 9.7, 16, 0.22, 1.15, 12, r.pal.arm));
+  add(18.9, () => { // side table with lamp
+    box(9.35, 9.0, 0, 0.5, 0.5, 22, '#9c6b45');
+    const [lx, ly] = P(9.6, 9.25, 22);
     ctx.strokeStyle = T('#6d6275'); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly - 18); ctx.stroke();
-    ctx.fillStyle = T('#ffd6a0'); ctx.beginPath(); ctx.moveTo(lx - 7, ly - 16); ctx.lineTo(lx + 7, ly - 16); ctx.lineTo(lx + 4, ly - 26); ctx.lineTo(lx - 4, ly - 26); ctx.fill();
+    ctx.fillStyle = mix(T('#ffd6a0'), '#fff3c8', NIGHT * (1 - r.dark)); ctx.beginPath(); ctx.moveTo(lx - 7, ly - 16); ctx.lineTo(lx + 7, ly - 16); ctx.lineTo(lx + 4, ly - 26); ctx.lineTo(lx - 4, ly - 26); ctx.fill();
   });
-
-  // bed (sleeps here after finishing work)
-  add(16.4, () => {
-    box(7.75, 7.42, 0, 1.75, 0.16, 36, '#8a5a35');                    // headboard
-    box(7.75, 7.58, 0, 1.75, 2.1, 13, '#a87a50');                     // frame
-    box(7.83, 7.63, 13, 1.6, 1.98, 6, '#fff6ea');                     // mattress
-    box(7.98, 7.7, 19, 1.3, 0.5, 4, '#ffffff');                       // pillow
+  add(17.65, () => {
+    box(10.0, 6.42, 0, 1.75, 0.16, 36, '#8a5a35');                    // headboard
+    box(10.0, 6.58, 0, 1.75, 2.1, 13, '#a87a50');                     // frame
+    box(10.08, 6.63, 13, 1.6, 1.98, 6, '#fff6ea');                    // mattress
+    box(10.23, 6.7, 19, 1.3, 0.5, 4, '#ffffff');                      // pillow
   });
-  add(18.0, () => {                                                    // duvet
-    box(7.8, 8.45, 19, 1.66, 1.2, 3.5, { top: lt(r.pal.rug, 0.15), py: r.pal.rug2, px: dk(r.pal.rug2, 0.1) });
-    ctx.save(); planeF(); ctx.translate(0, 0);
-    ctx.restore();
-    const [a1, b1] = P(7.8, 8.85, 22.5), [a2, b2] = P(9.46, 8.85, 22.5);
+  add(19.25, () => {                                                   // duvet
+    box(10.05, 7.45, 19, 1.66, 1.2, 3.5, { top: lt(r.pal.rug, 0.15), py: r.pal.rug2, px: dk(r.pal.rug2, 0.1) });
+    const [a1, b1] = P(10.05, 7.85, 22.5), [a2, b2] = P(11.71, 7.85, 22.5);
     ctx.strokeStyle = rgba(T(lt(r.pal.rug, 0.5)), 0.7); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); ctx.stroke();
   });
-  add(18.6, () => box(7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35'));    // footboard
+  add(19.85, () => box(10.0, 8.66, 0, 1.75, 0.14, 21, '#8a5a35'));  // footboard
 
-  add(13.2, () => { // easel (looking at images and PDFs)
-    const top = P(9.3, 3.7, 50);
+  add(13.3, () => { // easel (looking at images and PDFs) – back right corner
+    const top = P(11.0, 2.1, 50);
     ctx.strokeStyle = T('#8a5a35'); ctx.lineWidth = 1.6;
-    for (const f of [P(8.95, 3.85), P(9.7, 3.85), P(9.3, 3.35)]) { ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(f[0], f[1]); ctx.stroke(); }
-    ctx.save(); planeY(3.75, 8.85);
+    for (const f of [P(10.65, 2.25), P(11.4, 2.25), P(11.0, 1.75)]) { ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(f[0], f[1]); ctx.stroke(); }
+    ctx.save(); planeY(2.15, 10.55);
     ctx.fillStyle = T('#a0703c'); ctx.fillRect(-1, 16, 17, 2.5);
     ctx.fillStyle = T('#fffaf0'); ctx.fillRect(0, 19, 15, 22);
     const g = ctx.createLinearGradient(0, 40, 0, 26); g.addColorStop(0, T('#ffd1a1')); g.addColorStop(1, T('#9fd3ff'));
@@ -845,6 +898,12 @@ function furniture(r, t, v) {
     ctx.fillStyle = 'rgba(60,40,60,.5)'; ctx.fillRect(1.2, 21, 8, 1); ctx.fillRect(1.2, 23, 11, 1);
     ctx.restore();
   });
+  add(12.6, () => { // paint pots next to the easel
+    for (const [x, y, c] of [[10.2, 2.55, '#ff8fab'], [10.45, 2.75, '#8fd3ff'], [10.15, 2.95, '#ffd36b']]) { box(x, y, 0, 0.18, 0.18, 5, '#f2efe8'); const [px, py] = P(x + 0.09, y + 0.09, 5); ctx.fillStyle = T(c); ctx.beginPath(); ctx.ellipse(px, py, 2.6, 1.3, 0, 0, TAU); ctx.fill(); }
+  });
+
+  // ── front-left corner: the growing plant (grows with finished tasks) ──
+  add(12.0, () => drawGrowingPlant(r, t, 0.75, 10.75));
 
   // cat sleeping on the rug
   add(11.3, () => {
@@ -957,7 +1016,7 @@ function syncKids(r, now) {
       const anon = [...r.kids.values()].find((x) => String(x.id).startsWith('anon') && !x.gone && !seen.has(x.id));
       if (anon) { r.kids.delete(anon.id); anon.id = d.id; k = anon; r.kids.set(d.id, k); }
     }
-    if (!k) { k = { id: d.id, x: 5, y: 5.4, face: 1, walking: false, born: now, phase: Math.random() * TAU, gone: 0 }; r.kids.set(d.id, k); poof(5, 5.4); }
+    if (!k) { k = { id: d.id, x: RUG[0], y: RUG[1], face: 1, walking: false, born: now, phase: Math.random() * TAU, gone: 0 }; r.kids.set(d.id, k); poof(RUG[0], RUG[1]); }
     k.i = i; k.data = d; k.gone = 0; seen.add(d.id);
   }
   for (const [id, k] of r.kids) {
@@ -973,8 +1032,8 @@ function updateKid(k, t, dt) {
   if (d.act && ST[d.act] && !['summon', 'asking', 'idle', 'thinking', 'arrive', 'leave'].includes(d.act)) {
     k.st = stationFor(d.act, d.sub);
     const o = KID_OFF[k.i % KID_OFF.length];
-    tx = clamp(k.st.x + o[0], 0.5, 9.5); ty = clamp(k.st.y + o[1], 0.5, 9.5);
-  } else { const a = t * 0.3 + k.i * TAU / 6; tx = 5 + Math.cos(a) * 1.3; ty = 5.4 + Math.sin(a) * 1.3; }
+    tx = clamp(k.st.x + o[0], 0.5, N - 0.5); ty = clamp(k.st.y + o[1], 0.5, N - 0.5);
+  } else { const a = t * 0.3 + k.i * TAU / 6; tx = RUG[0] + Math.cos(a) * 1.3; ty = RUG[1] + Math.sin(a) * 1.3; }
   const dx = tx - k.x, dy = ty - k.y, dist = Math.hypot(dx, dy);
   if (dist > 0.05) {
     const m = Math.min(1, (2.4 * dt) / dist); k.x += dx * m; k.y += dy * m; k.walking = dist > 0.12;
@@ -987,9 +1046,12 @@ function updateRoom(r, t, dt, now) {
   const s = r.data;
   const a = visualAct(r, now);
   if (a !== r.vact) { r.vact = a; r.vsince = now; }
+  if (a !== 'sleep' && r.prevVact === 'sleep' && r.wasInBed) { r.wakeUntil = now + 1700; r.x = ST.wake.x; r.y = ST.wake.y; r.face = -1; } // gets out of bed
+  r.prevVact = a; r.wasInBed = a === 'sleep' && !r.walking;
+  if (now < r.wakeUntil) { r.walking = false; r.sitZ = 0; return; }       // yawning and stretching next to the bed
   const st = stationFor(a, s.sub);
   if (st.wander) {
-    if (now > r.wanderAt) { r.wanderAt = now + 1600 + Math.random() * 1400; r.tx = 3.6 + Math.random() * 3; r.ty = 4.2 + Math.random() * 3; }
+    if (now > r.wanderAt) { r.wanderAt = now + 1600 + Math.random() * 1400; r.tx = 4 + Math.random() * 4; r.ty = 4.6 + Math.random() * 4; }
   } else { r.tx = st.x; r.ty = st.y; }
   const dx = r.tx - r.x, dy = r.ty - r.y, dist = Math.hypot(dx, dy);
   const speed = 2.6;
@@ -999,6 +1061,12 @@ function updateRoom(r, t, dt, now) {
     const sdx = (dx - dy);
     if (Math.abs(sdx) > 0.02) r.face = sdx > 0 ? 1 : -1;
   } else { r.walking = false; if (!st.wander) r.face = st.face; }
+  // sitting down / standing up is animated, not snapped
+  const sitT = !r.walking && st.sit ? st.sit : 0;
+  r.sitZ += (sitT - r.sitZ) * Math.min(1, dt * 7);
+  if (r.walking && r.sitZ > 2) { r.x -= dx * Math.min(1, (speed * dt) / dist); r.y -= dy * Math.min(1, (speed * dt) / dist); } // stand up first
+  // reading glasses slide on when arriving at a reading spot
+  if (!r.walking && st.glasses) { if (!r.glassAt) r.glassAt = now; } else r.glassAt = 0;
 }
 
 function emitters(r, t, dt, now, v, cp, K, head) {
@@ -1035,7 +1103,7 @@ function emitters(r, t, dt, now, v, cp, K, head) {
     emit(r, { type: 'spark', x: px + Math.cos(ang) * 6, y: py + Math.sin(ang) * 10, vx: Math.cos(ang) * 22 - 8, vy: Math.sin(ang) * 14 + 6, life: 1.4, size: 1.8 + Math.random() * 1.5, color: Math.random() < 0.5 ? '#d7b8ff' : '#9ff3ee' });
   }
   if (a === 'summon' && every(r, 'u', dt, 0.15)) {
-    const ang = Math.random() * TAU, [cx, cy] = P(5 + Math.cos(ang) * 1.75, 5.4 + Math.sin(ang) * 1.75);
+    const ang = Math.random() * TAU, [cx, cy] = P(RUG[0] + Math.cos(ang) * 1.75, RUG[1] + Math.sin(ang) * 1.75);
     emit(r, { type: 'spark', x: cx, y: cy, vy: -20 - Math.random() * 10, life: 1.5, size: 1.6, color: '#d7b8ff' });
   }
   if (a === 'compact' && every(r, 'd', dt, 0.18)) {
@@ -1128,14 +1196,15 @@ function drawRoom(r, t, dt, now) {
   const st = stationFor(a, s.sub);
   const atStation = !r.walking && !st.wander;
   const inBed = atStation && !!st.bed;
-  const sitZ = atStation && st.sit ? st.sit : 0;
-  const [cx, cy] = inBed ? P(8.62, 8.95, 17) : P(r.x, r.y, sitZ);
-  const pose = r.walking ? 'walk' : (a === 'thinking' && now < r.letterUntil ? 'letter' : st.pose);
+  const [cx, cy] = inBed ? P(10.87, 7.95, 17) : P(r.x, r.y, r.sitZ);
+  const waking = now < r.wakeUntil, oops = r.bug && now - r.bug.t0 < 1600;
+  const pose = waking ? 'stretch' : r.walking ? 'walk' : oops ? 'scratch' : (a === 'thinking' && now < r.letterUntil ? 'letter' : st.pose);
   const K = tierOf(s.model), cs = CS * K.size;
   const charObj = {
     t: t + r.phase, tier: K, seed: r.phase, busy: !['sleep', 'thinking', 'asking', 'arrive', 'leave', 'lounge', 'celebrate'].includes(a) && !r.walking,
-    face: inBed ? 1 : r.face, walking: r.walking, pose, sit: !!sitZ || inBed, glasses: !r.walking && st.glasses,
-    sleep: a === 'sleep' && inBed, mouth: a === 'asking' ? 'o' : '', lookUp: a === 'thinking' || a === 'research',
+    face: inBed ? 1 : r.face, walking: r.walking, pose, sit: r.sitZ > 3 || inBed, glasses: !r.walking && st.glasses && !waking, glassK: r.glassAt ? clamp((now - r.glassAt) / 450, 0, 1) : 1,
+    jolt: r.bug ? Math.max(0, 1 - (now - r.bug.t0) / 350) : 0,
+    sleep: a === 'sleep' && inBed, mouth: a === 'asking' || (waking && (now - r.wakeUntil) > -1300 && (now - r.wakeUntil) < -500) ? 'o' : '', lookUp: a === 'thinking' || a === 'research',
     alpha: a === 'leave' ? clamp(1 - (now - r.vsince - 2500) / 2500, 0, 1) : 1,
   };
   items.push([r.x + r.y + 0.05, () => {
@@ -1170,12 +1239,12 @@ function drawRoom(r, t, dt, now) {
   // lights (additive)
   ctx.globalCompositeOperation = 'lighter';
   const lit = 1 - 0.9 * r.dark, lamp = (0.18 + 0.5 * NIGHT) * lit;
-  const [lx, ly] = P(8.7, 5.35, 30); glow(lx, ly, 70, '#ffc874', lamp * (a === 'lounge' ? 1 : 0.6));
+  const [lx, ly] = P(9.6, 9.25, 30); glow(lx, ly, 70, '#ffc874', lamp * (a === 'lounge' ? 1 : 0.6));
   const [sx, sy] = P(0, 1.6, 86); glow(sx, sy, 45, '#ffd890', lamp * 0.7);
   const [mx, my] = P(0.4, 5.3, 64); glow(mx, my, 40, '#7fc8ff', (a === 'coding' ? 0.45 : 0.12) * lit);
   const [tx2, ty2] = P(0.98, 8.5, 56); glow(tx2, ty2, 34, '#5dff9a', (a === 'bash' ? 0.4 : 0.08) * lit);
   const [qx, qy] = P(9.1, 0, 40); glow(qx, qy, 50, '#b48cff', 0.15 + v.portal * 0.4);
-  if (r.dark > 0.01) { const [wx, wy] = P(3.7, 0, 70); glow(wx, wy, 46, '#9fb4ff', 0.3 * r.dark); const [bx, by] = P(8.6, 8.4, 24); glow(bx, by, 40, '#8fa0ff', 0.14 * r.dark); }
+  if (r.dark > 0.01) { const [wx, wy] = P(3.7, 0, 70); glow(wx, wy, 46, '#9fb4ff', 0.3 * r.dark); const [bx, by] = P(10.85, 7.4, 24); glow(bx, by, 40, '#8fa0ff', 0.14 * r.dark); }
   for (const [x, y] of [[-M + 0.35, N + M - 0.35], [N + M - 0.35, N + M - 0.35], [N + M - 0.35, -M + 0.35]]) { const [gx, gy] = P(x, y, 29); glow(gx, gy, 22, '#ffd36b', 0.1 + 0.3 * NIGHT); }
   ctx.globalCompositeOperation = 'source-over';
 
@@ -1310,12 +1379,12 @@ function startDemo() {
     let model = [{ family: 'fable', label: 'Fable 5.2' }, { family: 'opus', label: 'Opus 5.5' }, { family: 'sonnet', label: 'Sonnet 5.5' }, { family: 'haiku', label: 'Haiku 5.5' }][i];
     if (params.get('model')) model = { family: params.get('model'), label: params.get('model') }; // ?model=opus – for testing
     const effort = params.get('effort') || ['max', 'high', 'medium', 'low'][i];
-    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projects/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Reading a file', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Searching the code', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
+    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projects/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Reading a file', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Searching the code', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, done: [5, 3, 1, 0][i], history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
   });
 }
 
 // ───────────────────────── layout and cards ─────────────────────────
-const LW = 410, LTOP = -190, CARD_Y = 262, LH = 640;
+const LW = 470, LTOP = -190, CARD_Y = 296, LH = 690;
 function layout(list) {
   const top = 70, availW = W - 20, availH = H - top - 10;
   const n = list.length;
@@ -1407,7 +1476,7 @@ function toggleFocus(key) { focusKey = focusKey === key ? null : key; }
 // The whole world is scaled around the focused island, so neighbours fly off-screen.
 let zoomP = 0, camKey = null;
 const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
-const ROOM_BOX = { w: 390, h: 315, cy: 22 };                          // the room (walls + floor) in local px
+const ROOM_BOX = { w: 452, h: 350, cy: 36 };                          // the room (walls + floor) in local px
 function camera(lay, dt) {
   zoomP = clamp(zoomP + (focusKey ? 1 : -1) * dt / 0.85, 0, 1);
   if (focusKey) camKey = focusKey; else if (!zoomP) camKey = null;

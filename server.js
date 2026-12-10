@@ -110,7 +110,7 @@ function newSession(key, ev, now) {
     act: 'arrive', sub: '', icon: '👋', text: 'Arriving at the office', detail: '', phase: 'pre',
     todos: [], subagents: 0, helper: '', err: 0, ending: false, endAt: 0,
     counts: { tools: 0, edits: 0, reads: 0, searches: 0, web: 0, bash: 0, agents: 0, prompts: 0 },
-    files: 0, history: [], model: null, effort: '', kids: [],
+    files: 0, history: [], model: null, effort: '', kids: [], done: 0,
   };
 }
 const fileSets = new Map();
@@ -213,6 +213,7 @@ function handle(ev) {
     case 'Stop':
       s.subagents = 0; s.helper = '';
       s.kids = s.kids.filter((k) => now - (k.lastAt || k.bornAt) < 15000); // background subagents may still be running
+      if (s.act !== 'idle') s.done++;                                  // finished tasks make the plant grow
       setAct(s, 'idle', 'done', '💤', 'Done – going to sleep', '', now);
       break;
     case 'SubagentStop': {

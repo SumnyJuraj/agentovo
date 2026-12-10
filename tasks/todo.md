@@ -12,6 +12,19 @@
 - [x] Little Claudes per subagent, retro terminal for Bash, sleeping in bed with lights off, more activities
 - [x] Whole project in English
 
+## Round 2 – make it look as good as possible (approved 2026-12-10)
+- [ ] 1. Bigger room (12×12) with clear zones: work (desk, terminal), library/research (books, telescope, easel), rest (armchair, bed, cat)
+- [ ] 2. Light: contact shadows under furniture and characters, sun/moon beam from the window moving with real time, warm light pools at night
+- [ ] 3. Character transitions: sitting down / standing up, yawn + stretch on wake-up, putting glasses on, startle + head scratch on error
+- [ ] 4. Seasons from the real date (snow, blossoms, autumn leaves) + occasional rain on the window and a rainbow afterwards
+- [ ] 5. Ambient life: cat wakes up and wanders to Claude, birds pass the window, plant grows with finished tasks
+- [ ] 7. Timeline of the WHOLE session on the card (coloured strip of activities + top shares, error ticks)
+- [ ] 8. Little Claudes bring a result scroll to the main Claude before they vanish
+- [ ] 9. Island waiting for you lifts towards the camera, the others dim
+- [ ] 10. Island themes by project: forest cottage, sea lighthouse, winter cabin, tree library
+- [ ] 11. Rope bridges between islands working on the same project; doves fly along them
+- [ ] 12. Crisp pixel art when zoomed in (no seams between pixel cells)
+
 ## Activities → visuals
 | Tool / event | Activity | Where |
 |---|---|---|
