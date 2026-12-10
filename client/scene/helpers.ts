@@ -7,6 +7,7 @@ import { type Ctx, P } from './iso.ts';
 import { clamp } from './math.ts';
 import type { Frame } from './office.ts';
 import { drawParticles, emitters } from './particles.ts';
+import { type Stance, stance } from './stance.ts';
 
 const BUBBLE_SCALE = 0.7;
 
@@ -16,18 +17,18 @@ function inBed(s: HelperSprite): boolean {
   return !s.walking && st.bed === true && s.place.x === st.x && s.place.y === st.y;
 }
 
-// Feet of a helper on screen, lifted by its seat when it sits at its spot, under the duvet when it lies in bed.
-function feet(s: HelperSprite): [number, number] {
-  if (inBed(s)) return P(8.62, 8.95, 17);
-  return P(s.x, s.y, s.walking ? 0 : s.place.sit);
+// The point under a helper on screen: its feet or its seat, or its place under the duvet when it lies in bed.
+function under(s: HelperSprite, pos: Stance): [number, number] {
+  return inBed(s) ? P(8.62, 8.95, 17) : pos.at;
 }
 
 // The helpers as depth-sorted draw calls, to go among the furniture.
 export function helperItems(g: Ctx, r: Room, f: Frame): Item[] {
   return [...r.helpers.values()].map((s): Item => {
     const st = stationFor(s.helper.activity);
-    const [x, y] = feet(s);
-    const size = CHAR_SCALE * s.tier.size;
+    const pos = stance(s, s.tier);
+    const [x, y] = under(s, pos);
+    const size = CHAR_SCALE * s.tier.size * pos.size;
     const bed = inBed(s);
     const draw = () => {
       g.save();
@@ -40,24 +41,25 @@ export function helperItems(g: Ctx, r: Room, f: Frame): Item[] {
         pose: s.walking ? 'walk' : st.pose,
         face: bed ? 1 : s.face,
         walking: s.walking,
-        sit: bed || (!s.walking && s.place.sit > 0),
+        sit: bed ? 1 : pos.sit,
         glasses: !s.walking && st.glasses === true,
         sleep: bed,
         alpha: s.gone ? clamp(1 - (f.now - s.gone) / HELPER_FADE_MS, 0, 1) : clamp((f.now - s.born) / 400, 0, 1),
         age: (f.wall - s.helper.activity.since) / 1000,
-        back: !s.walking && s.place.sit > 0 && st.back === true,
+        back: pos.back,
       });
       g.restore();
     };
-    return [s.x + s.y + 0.05, draw];
+    return [pos.depth, draw];
   });
 }
 
 // What floats above the helpers: their particles and bubbles.
 export function drawHelperMarks(g: Ctx, r: Room, f: Frame): void {
   for (const s of r.helpers.values()) {
-    const [x, y] = feet(s);
-    const size = CHAR_SCALE * s.tier.size;
+    const pos = stance(s, s.tier);
+    const [x, y] = under(s, pos);
+    const size = CHAR_SCALE * s.tier.size * pos.size;
     const act = s.helper.activity;
     emitters(
       s.fx,

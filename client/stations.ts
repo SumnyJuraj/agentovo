@@ -19,9 +19,12 @@ export type Pose =
   | 'chin'
   | 'broom';
 
+// A seat: its middle in tiles and its height in pixels. `back` tells that it faces away from the viewer, so a
+// character on it shows its back.
+export type Seat = { x: number; y: number; z: number; back: boolean };
+
 // A place in the room in tile units. `face` 1 looks to the right wall, -1 to the left wall.
-// `sit` is the seat height in pixels; `wander` walks around the room; `bed` lies down in the bed;
-// `back` turns the character's back to the viewer, as at the computer.
+// `seat` is the seat a character gets on from there. `wander` walks around the room; `bed` lies down in the bed.
 // `side` is a second spot next to it, where a helper stands when the first is held.
 export type Station = {
   x: number;
@@ -29,15 +32,17 @@ export type Station = {
   side: [number, number];
   face: 1 | -1;
   pose: Pose;
-  sit?: number;
+  seat?: Seat;
   glasses?: boolean;
   wander?: boolean;
   bed?: boolean;
-  back?: boolean;
 };
 
-// The one computer, on the desk: code and commands are typed there.
-const PC: Station = { x: 2.45, y: 5.3, side: [3.8, 4.0], face: -1, pose: 'type', sit: 24, back: true };
+export const CHAIR: Seat = { x: 1.85, y: 5.3, z: 30, back: true };
+
+// The one computer, on the desk: code and commands are typed there, from the desk chair. The character gets on
+// the chair from behind it.
+const PC: Station = { x: 2.8, y: 5.3, side: [3.8, 4.0], face: -1, pose: 'type', seat: CHAIR };
 
 const ST: Record<ActivityKind, Station> = {
   arrive: { x: 4.6, y: 6.4, side: [5.8, 5.0], face: 1, pose: 'wave' },
@@ -57,6 +62,9 @@ const ST: Record<ActivityKind, Station> = {
   leave: { x: 6.2, y: 9.6, side: [7.4, 8.2], face: 1, pose: 'wave' },
 };
 
+// The armchair's seat, in tiles; the character sits down where it stands.
+const ARMCHAIR = { x: 7.6, y: 6.75 };
+
 // Variants that act elsewhere or in another pose than their kind. `idle/lounge` waits for the first task and
 // `idle/celebrate` cheers for a finished turn; the client derives both from the time (see `rooms.ts`).
 const VARIANTS: Record<string, Station> = {
@@ -66,7 +74,7 @@ const VARIANTS: Record<string, Station> = {
   'terminal/stop': { ...PC, pose: 'tap' },
   'planning/read': { ...ST.planning, pose: 'look' },
   'asking/plan': { ...ST.planning, pose: 'point' },
-  'idle/lounge': { x: 7.6, y: 6.75, side: [6.2, 8.0], face: -1, pose: 'book', sit: 19 },
+  'idle/lounge': { ...ARMCHAIR, side: [6.2, 8.0], face: -1, pose: 'book', seat: { ...ARMCHAIR, z: 19, back: false } },
   'idle/celebrate': { x: 4.8, y: 6.2, side: [6.1, 4.9], face: 1, pose: 'cheer' },
 };
 
@@ -74,8 +82,11 @@ export function stationFor(a: Pick<Activity, 'kind' | 'variant'>): Station {
   return VARIANTS[`${a.kind}/${a.variant}`] ?? ST[a.kind];
 }
 
-// Where a character stands: tile position, facing, and the seat height in pixels (0 stands).
-export type Place = { x: number; y: number; face: 1 | -1; sit: number };
+// Where a character stands, and the seat it gets on from there: tile position, facing and the seat.
+export type Place = { x: number; y: number; face: 1 | -1; seat: Seat | null };
+
+// The station's own spot, with its seat.
+export const ownPlace = (st: Station): Place => ({ x: st.x, y: st.y, face: st.face, seat: st.seat ?? null });
 
 // Free floor for a helper whose station and side spot are both held.
 const WAIT: [number, number][] = [
@@ -98,8 +109,11 @@ const HEIGHT = 39;
 // The size of each helper against the main character's size 1; a crowd of helpers shrinks to fit the room.
 export const helperSize = (count: number): number => (count <= 4 ? 0.6 : Math.max(0.35, 0.6 * Math.sqrt(4 / count)));
 
-// A character on the floor: tile position and size.
-type Body = { x: number; y: number; size: number };
+// A character in the room: tile position and size.
+export type Body = { x: number; y: number; size: number };
+
+// A character of a size that has arrived at a place: on its seat, else on the floor.
+export const bodyAt = (p: Place, size: number): Body => ({ x: p.seat?.x ?? p.x, y: p.seat?.y ?? p.y, size });
 
 // How far apart two characters stand on screen, against the room they need side by side or with the front one
 // below the feet of the one behind; 1 or more means they do not overlap.
@@ -118,13 +132,13 @@ export function helperPlaces(main: Body, size: number): (st: Station) => Place {
   return (st) => {
     const toward = (x: number, y: number): 1 | -1 => (st.x - st.y >= x - y ? 1 : -1);
     const spots: Place[] = [
-      { x: st.x, y: st.y, face: st.face, sit: st.sit ?? 0 },
-      { x: st.side[0], y: st.side[1], face: st.face, sit: 0 },
-      ...WAIT.map(([x, y]): Place => ({ x, y, face: toward(x, y), sit: 0 })),
+      ownPlace(st),
+      { x: st.side[0], y: st.side[1], face: st.face, seat: null },
+      ...WAIT.map(([x, y]): Place => ({ x, y, face: toward(x, y), seat: null })),
     ];
-    const room = (p: Place) => Math.min(...held.map((h) => clearance({ ...p, size }, h)));
+    const room = (p: Place) => Math.min(...held.map((h) => clearance(bodyAt(p, size), h)));
     const place = spots.find((p) => room(p) >= 1) ?? spots.reduce((a, b) => (room(b) > room(a) ? b : a));
-    held.push({ ...place, size });
+    held.push(bodyAt(place, size));
     return place;
   };
 }

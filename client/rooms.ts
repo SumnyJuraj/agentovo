@@ -9,12 +9,22 @@ import { P } from './scene/iso.ts';
 import { clamp } from './scene/math.ts';
 import { createFx, emit, type Fx } from './scene/particles.ts';
 import { RUG } from './scene/room.ts';
-import { helperPlaces, helperSize, type Place, stationFor } from './stations.ts';
+import {
+  type Body,
+  bodyAt,
+  helperPlaces,
+  helperSize,
+  ownPlace,
+  type Place,
+  type Seat,
+  stationFor,
+} from './stations.ts';
 
 export type Act = Pick<Activity, 'kind' | 'variant'>;
 
-// A character on the floor, in tile units.
-type Walker = { x: number; y: number; face: number; walking: boolean };
+// A character on the floor, in tile units. `seat` is the seat it gets on or off, and `seated` how far it has sat
+// down there: 0 stands on the floor, 1 sits.
+export type Walker = { x: number; y: number; face: number; walking: boolean; seat: Seat | null; seated: number };
 
 // A drawn helper. It outlives its helper to walk back into the rune circle and vanish there at `gone` (client ms).
 export type HelperSprite = Walker & {
@@ -94,6 +104,8 @@ function createRoom(o: Office, now: number): Room {
     y: start.y,
     face: 1,
     walking: false,
+    seat: null,
+    seated: 0,
     target: [start.x, start.y],
     wanderAt: 0,
     act: { kind: 'arrive', variant: '' },
@@ -190,6 +202,29 @@ function walk(w: Walker, [tx, ty]: [number, number], dt: number): boolean {
   return true;
 }
 
+// Seconds a character takes to sit down or to get up.
+const SIT_S = 0.35;
+
+// Sits the character down on `seat`, the seat it stands at, and gets it up when it has none.
+function settle(w: Walker, seat: Seat | null, dt: number): void {
+  if (seat) w.seat = seat;
+  w.seated = clamp(w.seated + (seat ? dt : -dt) / SIT_S, 0, 1);
+  if (w.seated === 0) w.seat = null;
+}
+
+// Takes a character one frame towards `target` and onto the seat there: it gets off another seat, walks, and sits
+// down. False once it has arrived.
+function go(w: Walker, target: [number, number], seat: Seat | null, dt: number): boolean {
+  if (w.seat && w.seat !== seat) {
+    settle(w, null, dt);
+    w.walking = true;
+    return true;
+  }
+  if (walk(w, target, dt)) return true;
+  settle(w, seat, dt);
+  return false;
+}
+
 // Walks the character towards the station of its activity, and the helpers towards theirs.
 export function updateRoom(r: Room, dt: number, now: number, wall: number): void {
   const a = visualAct(r.office, wall);
@@ -204,14 +239,15 @@ export function updateRoom(r: Room, dt: number, now: number, wall: number): void
       r.target = [3.6 + Math.random() * 3, 4.2 + Math.random() * 3];
     }
   } else r.target = [st.x, st.y];
-  if (!walk(r, r.target, dt) && !st.wander) r.face = st.face;
-  updateHelpers(r, dt, now);
+  const own = ownPlace(st);
+  if (!go(r, r.target, own.seat, dt) && !st.wander) r.face = st.face;
+  updateHelpers(r, bodyAt({ ...own, x: r.target[0], y: r.target[1] }, r.tier.size), dt, now);
 }
 
 // Helpers appear in the rune circle with sparks, walk to their spots, and leave the same way.
-function updateHelpers(r: Room, dt: number, now: number): void {
+function updateHelpers(r: Room, main: Body, dt: number, now: number): void {
   const size = helperSize(r.office.helpers.length);
-  const place = helperPlaces({ x: r.target[0], y: r.target[1], size: r.tier.size }, size);
+  const place = helperPlaces(main, size);
   for (const s of r.helpers.values()) s.leaving = true;
   for (const h of r.office.helpers) {
     const p = place(stationFor(h.activity));
@@ -228,6 +264,8 @@ function updateHelpers(r: Room, dt: number, now: number): void {
         y,
         face: 1,
         walking: false,
+        seat: null,
+        seated: 0,
         helper: h,
         tier: helperTier(h.type, size),
         fx,
@@ -242,13 +280,13 @@ function updateHelpers(r: Room, dt: number, now: number): void {
   }
   for (const [id, s] of r.helpers) {
     if (s.leaving) {
-      if (walk(s, RUG, dt)) continue;
+      if (go(s, RUG, null, dt)) continue;
       if (!s.gone) {
         s.gone = now;
         poof(r.fx, s.x, s.y);
       }
       if (now - s.gone > HELPER_FADE_MS) r.helpers.delete(id);
-    } else if (!walk(s, [s.place.x, s.place.y], dt)) s.face = s.place.face;
+    } else if (!go(s, [s.place.x, s.place.y], s.place.seat, dt)) s.face = s.place.face;
   }
 }
 

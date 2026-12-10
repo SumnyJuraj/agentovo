@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { grid, ISLAND, row, type Spot, villageBox } from '../client/layout.ts';
 import { parseModel } from '../client/model.ts';
 import { arrange, moveTo } from '../client/order.ts';
-import { clearance, helperPlaces, helperSize, stationFor } from '../client/stations.ts';
+import { bodyAt, clearance, helperPlaces, helperSize, ownPlace, stationFor } from '../client/stations.ts';
 
 test('model id gives the family and label of the look', () => {
   const cases: [string, string, string][] = [
@@ -61,13 +61,13 @@ test('island order keeps known offices, puts new ones last and moves a dragged o
 
 test('helpers never stand on the main character or on each other', () => {
   const coding = stationFor({ kind: 'coding', variant: '' });
-  const main = { x: coding.x, y: coding.y, size: 1.28 };
+  const main = bodyAt(ownPlace(coding), 1.28);
   const size = helperSize(4);
   const place = helperPlaces(main, size);
   const spots = [coding, coding, coding, stationFor({ kind: 'thinking', variant: '' })]
     .map(place)
     .map((p) => ({ ...p, size }));
-  assert.deepEqual(spots[0], { x: coding.side[0], y: coding.side[1], face: coding.face, sit: 0, size });
+  assert.deepEqual(spots[0], { x: coding.side[0], y: coding.side[1], face: coding.face, seat: null, size });
   for (const [i, a] of spots.entries()) {
     assert.ok(clearance(a, main) >= 1, `helper ${i} on the main character`);
     for (const b of spots.slice(i + 1)) assert.ok(clearance(a, b) >= 1, `helper ${i} on another helper`);

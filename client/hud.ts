@@ -25,7 +25,7 @@ const LEGEND: [string, string][] = [
   ['Haiku', 'small, a sprout, pink cheeks, petals'],
   ['Sonnet', 'the classic terminal Claude'],
   ['Opus', 'larger, sunglasses, dark cape, warm aura'],
-  ['Fable, Mythos', 'largest, floats, glowing eyes, fire crown, sparks'],
+  ['Fable, Mythos', 'largest, floats, glowing eyes, a halo, sparks'],
   ['Idle row', 'the button at the top right tucks resting islands into a row at the bottom'],
   ['Order', 'drag an island to another place; the order stays after a reload'],
 ];

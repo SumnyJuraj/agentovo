@@ -14,6 +14,7 @@ import { clamp } from './math.ts';
 import { drawParticles, emitters } from './particles.ts';
 import { drawFloor, drawRuneCircle, drawWalls, drawWallsLive } from './room.ts';
 import type { Sky } from './sky.ts';
+import { stance } from './stance.ts';
 
 // One frame's clock. `t` and `dt` in seconds, `now` in client ms, `wall` is Date.now() for wire times.
 // `cacheSky` is the sky rounded to the step at which cached layers are redrawn; `cacheKey` names that step.
@@ -109,13 +110,12 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
     asleep,
     decor: r.decor,
   });
-  const atStation = !r.walking && !st.wander;
-  const inBed = atStation && asleep;
-  const sitZ = atStation && st.sit ? st.sit : 0;
+  const inBed = !r.walking && asleep;
+  const pos = stance(r, r.tier);
   // In bed the character lies under the duvet, up to its eyes.
-  const [cx, cy] = inBed ? P(8.62, 8.95, 17) : P(r.x, r.y, sitZ);
+  const [cx, cy] = inBed ? P(8.62, 8.95, 17) : pos.at;
   const k = r.tier;
-  const cs = CHAR_SCALE * k.size;
+  const cs = CHAR_SCALE * k.size * pos.size;
   const [sw, sh] = inBed ? [CHAR_SCALE * 0.95, CHAR_SCALE * 0.8] : [cs, cs];
   const ch: Character = {
     t: t + r.decor.phase,
@@ -124,15 +124,15 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
     pose: r.walking ? 'walk' : a.kind === 'thinking' && now < r.letterUntil ? 'letter' : st.pose,
     face: inBed ? 1 : r.face,
     walking: r.walking,
-    sit: sitZ > 0 || inBed,
+    sit: inBed ? 1 : pos.sit,
     glasses: !r.walking && st.glasses === true,
     sleep: inBed,
     alpha: a.kind === 'leave' ? clamp(1 - (now - r.actAt - 2500) / 2500, 0, 1) : 1,
     age: (now - r.actAt) / 1000,
-    back: atStation && st.back === true,
+    back: pos.back,
   };
   items.push([
-    r.x + r.y + 0.05,
+    pos.depth,
     () => {
       g.save();
       g.translate(cx, cy);
@@ -183,7 +183,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   g.globalCompositeOperation = 'source-over';
 
   const headX = inBed ? cx + 14 : cx;
-  const headY = inBed ? cy - charTop(k) * sh - 2 : cy - (charTop(k) + (k.lvl >= 4 && !ch.sit ? 7 : 0) + 4) * cs;
+  const headY = inBed ? cy - charTop(k) * sh - 2 : cy - (charTop(k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
   const lift = inBed ? 13 * sh : 13 * cs;
   emitters(r.fx, { act: a, walking: r.walking, face: r.face, asleep: inBed, tier: k.lvl }, dt, headX, cy - lift);
   drawParticles(g, r.fx, dt);

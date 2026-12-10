@@ -1,4 +1,5 @@
 import type { Activity } from '../../shared/village.ts';
+import { CHAIR } from '../stations.ts';
 import { dk, lt, T } from './color.ts';
 import type { Decor } from './decor.ts';
 import { box, type Ctx, MONO, P, planeX, planeY, ptext } from './iso.ts';
@@ -72,8 +73,8 @@ function bookshelf({ g, t, act, decor }: Scene): void {
 }
 
 function pottedPlant({ g, t }: Scene): void {
-  box(g, 0.25, 3.15, 0, 0.55, 0.55, 15, '#d9825b');
-  const [px, py] = P(0.52, 3.42, 15);
+  box(g, 0.25, 6.85, 0, 0.55, 0.55, 15, '#d9825b');
+  const [px, py] = P(0.52, 7.12, 15);
   g.fillStyle = T('#4fae5a');
   for (let k = 0; k < 7; k++) {
     const a = -Math.PI / 2 + (k - 3) * 0.38 + Math.sin(t * 0.9 + k) * 0.05;
@@ -134,10 +135,10 @@ function desk(scene: Scene): void {
   }
   g.restore();
   g.restore();
-  box(g, 0.65, 4.85, 39, 0.35, 1.05, 2, '#efe8f6');
-  box(g, 0.85, 6.0, 39, 0.22, 0.22, 7, '#f48fb1');
+  box(g, 1.08, 4.6, 39, 0.36, 1.6, 2, '#efe8f6');
+  box(g, 0.6, 6.15, 39, 0.22, 0.22, 7, '#f48fb1');
   if (act.kind === 'coding') {
-    const [mx, my] = P(0.9, 6.1, 48);
+    const [mx, my] = P(0.65, 6.25, 48);
     g.strokeStyle = 'rgba(255,255,255,.5)';
     g.lineWidth = 0.8;
     for (let k = 0; k < 2; k++) {
@@ -147,6 +148,20 @@ function desk(scene: Scene): void {
       g.stroke();
     }
   }
+}
+
+// The desk chair in two parts, so a character on it sorts between the seat and the low back.
+function chairSeat({ g, decor }: Scene): void {
+  const { x, y, z } = CHAIR;
+  box(g, x - 0.5, y - 0.07, 0, 1.0, 0.14, 3, '#6d6275');
+  box(g, x - 0.07, y - 0.5, 0, 0.14, 1.0, 3, '#6d6275');
+  box(g, x - 0.1, y - 0.1, 3, 0.2, 0.2, z - 8, '#6d6275');
+  box(g, x - 0.45, y - 0.85, z - 5, 0.9, 1.7, 5, decor.pal.chair);
+}
+
+function chairBack({ g, decor }: Scene): void {
+  const { x, y, z } = CHAIR;
+  box(g, x + 0.4, y - 0.8, z, 0.14, 1.6, 8, decor.pal.chair);
 }
 
 const GREEN = '#7dffa8';
@@ -473,19 +488,13 @@ function cat({ g, t, act }: Scene): void {
 // The furniture that moves or can stand in front of the character, with depths for sorting.
 export function furniture(s: Scene): Item[] {
   const { g, decor } = s;
-  const { chair, arm } = decor.pal;
+  const { arm } = decor.pal;
   const items: Item[] = [
     [2.1, () => bookshelf(s)],
-    [3.6, () => pottedPlant(s)],
+    [7.3, () => pottedPlant(s)],
     [6.0, () => desk(s)],
-    [
-      7.0,
-      () => {
-        box(g, 2.37, 5.2, 0, 0.14, 0.14, 18, '#6d6275');
-        box(g, 2.13, 4.95, 18, 0.7, 0.7, 5, chair);
-      },
-    ],
-    [8.2, () => box(g, 2.8, 4.95, 20, 0.15, 0.7, 26, chair)],
+    [CHAIR.x + CHAIR.y, () => chairSeat(s)],
+    [CHAIR.x + CHAIR.y + 0.1, () => chairBack(s)],
     [9.1, () => aquarium(s)],
     [2.9, () => globe(s)],
     [4.6, () => telescope(s)],
