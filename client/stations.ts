@@ -125,11 +125,11 @@ export function clearance(a: Body, b: Body): number {
 }
 
 // Gives helpers in turn a place at their station, else its side spot, else free floor facing the station.
-// `main` is where the main character goes; `size` is the helpers' size. When every spot overlaps someone,
-// the one with the most room wins.
-export function helperPlaces(main: Body, size: number): (st: Station) => Place {
+// `main` is where the main character goes; each call gets the station and the size of the next helper. When every
+// spot overlaps someone, the one with the most room wins.
+export function helperPlaces(main: Body): (st: Station, size: number) => Place {
   const held: Body[] = [main];
-  return (st) => {
+  return (st, size) => {
     const toward = (x: number, y: number): 1 | -1 => (st.x - st.y >= x - y ? 1 : -1);
     const spots: Place[] = [
       ownPlace(st),

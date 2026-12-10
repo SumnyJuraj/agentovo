@@ -1,34 +1,7 @@
 import type { Office } from '../shared/village.ts';
+import type { House } from './houses.ts';
 import { el, renderPanel } from './panel.ts';
 import type { Act } from './rooms.ts';
-
-const LEGEND: [string, string][] = [
-  ['Arrive', 'floats in and waves, then reads in the armchair until the first task'],
-  ['Thinking', 'hand on chin, thought bubble; a dove brings your prompt'],
-  ['Coding', 'types at the computer, back to you; paragraphs on the screen when it writes docs'],
-  ['Reading', 'open book at the bookshelf; magnifier at the easel for an image or PDF'],
-  ['Searching', 'magnifier at the bookshelf, also for ls, cat and grep'],
-  ['Web', 'telescope for a search, globe for a page'],
-  ['Terminal', 'types at the same computer; the screen shows the command and its output'],
-  ['Push, deploy', 'a paper plane or a rocket flies out of the window'],
-  ['Installs', 'crates pile up on the floor'],
-  ['Planning', 'writes the todo list on the chalkboard, or reads it'],
-  ['Magic', 'wand at the portal: skills and MCP tools'],
-  ['Mail', 'a dove carries a message out'],
-  ['Summon', 'wand at the rune circle; it glows while helpers work'],
-  ['Little Claudes', 'every subagent is a little Claude that runs off to do its own job; its color shows its type'],
-  ['Asking', '"?" or "!" above the head, the cat wakes up: it needs you; points at the chalkboard for a plan'],
-  ['Done', 'cheers, then sleeps in bed with the lights out until the next task'],
-  ['Compact', 'sweeps with a broom'],
-  ['Leave', 'waves and fades out'],
-  ['Error', 'a red cross above the head and a bug at the feet for a moment'],
-  ['Haiku', 'small, a sprout, pink cheeks, petals'],
-  ['Sonnet', 'the classic terminal Claude'],
-  ['Opus', 'larger, sunglasses, dark cape, warm aura'],
-  ['Fable, Mythos', 'largest, floats, glowing eyes, a halo, sparks'],
-  ['Idle row', 'the button at the top right tucks resting islands into a row at the bottom'],
-  ['Order', 'drag an island to another place; the order stays after a reload'],
-];
 
 // The sign of a small island in the idle row stays big enough to read.
 const SMALL_SIGN = 0.5;
@@ -55,7 +28,7 @@ export type Placement = {
 type Tag = { sign: HTMLElement; name: HTMLElement; line: HTMLElement; words: HTMLElement; detail: HTMLElement };
 
 // The office in the zoomed room and what its character acts out.
-export type Focus = { office: Office; act: Act };
+export type Focus = { office: House; act: Act };
 
 export type Connection = 'connecting' | 'open' | 'closed';
 
@@ -63,40 +36,17 @@ export type Hud = {
   place(list: Placement[], room: { top: number; bottom: number }): void;
   update(offices: Office[], focus: Focus | null, wall: number): void;
   setConnection(c: Connection): void;
-  toggleLegend(open?: boolean): void;
 };
 
-export function createHud(onDemo: () => void, idleRow: { on: boolean; set(on: boolean): void }): Hud {
+export function createHud(onDemo: () => void): Hud {
   const tags = new Map<string, Tag>();
   const layer = byId('tags');
   const waiting = byId('waiting');
-  const legend = byId('legend');
   const empty = byId('empty');
   const conn = byId('conn');
   const panel = byId('panel');
 
-  const toggleLegend = (open = legend.hidden) => {
-    legend.hidden = !open;
-  };
-  byId('help').addEventListener('click', () => toggleLegend());
-  legend.addEventListener('click', (e) => {
-    if (e.target === legend) toggleLegend(false);
-  });
   byId('demo').addEventListener('click', onDemo);
-  const rowToggle = byId('idle-row');
-  rowToggle.setAttribute('aria-pressed', String(idleRow.on));
-  rowToggle.addEventListener('click', () => {
-    const on = rowToggle.getAttribute('aria-pressed') !== 'true';
-    rowToggle.setAttribute('aria-pressed', String(on));
-    idleRow.set(on);
-  });
-  byId('legend-list').append(
-    ...LEGEND.map(([name, text]) => {
-      const row = el('li', '');
-      row.append(el('b', '', name), el('span', '', text));
-      return row;
-    }),
-  );
 
   function tagFor(o: Office): Tag {
     const hit = tags.get(o.key);
@@ -160,7 +110,5 @@ export function createHud(onDemo: () => void, idleRow: { on: boolean; set(on: bo
       conn.textContent =
         c === 'open' ? 'Connected to the server.' : c === 'closed' ? 'The server does not answer.' : 'Connecting…';
     },
-
-    toggleLegend,
   };
 }

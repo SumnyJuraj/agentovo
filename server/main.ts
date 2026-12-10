@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { type HookEvent, parseHookEvent } from '../shared/hook.ts';
 import { openBrowser } from './open-browser.ts';
 import { ensurePlugin } from './plugin.ts';
+import { gitProject } from './project.ts';
 import { watchRegistry } from './registry.ts';
 import { lastModel } from './transcript.ts';
 import { applyEvent, applyRegistry, createVillage, endProcess, snapshot, tick } from './village.ts';
@@ -108,7 +109,7 @@ function finish(res: http.ServerResponse, status: number): void {
 export type VillageServer = { url: string; hadClient(): boolean; close(): Promise<void> };
 
 export async function startServer({ port }: { port: number }): Promise<VillageServer> {
-  const state = createVillage();
+  const state = createVillage(gitProject);
   const clients = new Set<http.ServerResponse>();
   let hadClient = false;
   let sentOffices = '';

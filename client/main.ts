@@ -1,6 +1,7 @@
 import type { Office, Village } from '../shared/village.ts';
 import { aim, createCamera, OVERVIEW, progress, type View, viewAt } from './camera.ts';
 import { createDemo, tickDemo } from './demo.ts';
+import { groupHouses } from './houses.ts';
 import { type Connection, createHud, type Focus, type Placement } from './hud.ts';
 import { grid, HEADER, ROOM, row, type Spot, villageBox } from './layout.ts';
 import { arrange, loadOrder, moveTo, saveOrder } from './order.ts';
@@ -10,6 +11,8 @@ import { WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
 import { AREA, drawOffice, type Frame } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
+import { createSettings, grouping, idleHouses, sound } from './settings.ts';
+import { createSound } from './sound.ts';
 import { describe } from './words.ts';
 
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -51,17 +54,11 @@ const cam = createCamera();
 let view: View = OVERVIEW;
 let frameNow = performance.now();
 
-const IDLE_ROW_STORE = 'agentovo.idleRow';
-let idleRow = localStorage.getItem(IDLE_ROW_STORE) === 'on';
 let order = loadOrder();
 
-const hud = createHud(startDemo, {
-  on: idleRow,
-  set(on) {
-    idleRow = on;
-    localStorage.setItem(IDLE_ROW_STORE, on ? 'on' : 'off');
-  },
-});
+const hud = createHud(startDemo);
+const settings = createSettings();
+const audio = createSound();
 
 function startDemo(): void {
   demo = createDemo(Date.now());
@@ -118,9 +115,10 @@ function connect(): void {
   };
 }
 
-// This frame's layout: big islands in the grid, resting ones in the idle row, each with its target spot.
+// This frame's layout: big islands in the grid, resting ones in the idle row or hidden, each with its target spot.
 let gridKeys: string[] = [];
 let rowKeys: string[] = [];
+let hidden = new Set<string>();
 const targets = new Map<string, Spot>();
 
 function layOut(): void {
@@ -135,9 +133,16 @@ function layOut(): void {
     }
   }
   const sorted = order.flatMap((k) => rooms.get(k) ?? []);
-  const resting = idleRow ? sorted.filter(isResting) : [];
+  const mode = idleHouses.value;
+  // A hidden house stays while it is zoomed.
+  const resting = mode === 'show' ? [] : sorted.filter((r) => isResting(r) && !(mode === 'hide' && r.key === cam.key));
   gridKeys = sorted.filter((r) => !resting.includes(r)).map((r) => r.key);
-  rowKeys = resting.map((r) => r.key);
+  rowKeys = mode === 'row' ? resting.map((r) => r.key) : [];
+  hidden = new Set(mode === 'hide' ? resting.map((r) => r.key) : []);
+  for (const key of hidden) {
+    const r = rooms.get(key);
+    if (r) r.spot = null;
+  }
   const box = villageBox(width, height);
   targets.clear();
   const assign = (keys: string[], spots: Spot[]) => {
@@ -170,8 +175,10 @@ function glide(dt: number): void {
   for (const [key, t] of targets) {
     const r = rooms.get(key);
     if (!r) continue;
-    if (!r.spot) r.spot = { ...t };
-    else if (press?.moved && press.key === key) {
+    if (!r.spot) {
+      r.spot = { ...t };
+      r.born = frameNow;
+    } else if (press?.moved && press.key === key) {
       const [wx, wy] = toWorld(press.x, press.y);
       r.spot = { x: wx - press.grabX * r.spot.s, y: wy - press.grabY * r.spot.s, s: lerp(r.spot.s, t.s, k) };
     } else r.spot = { x: lerp(r.spot.x, t.x, k), y: lerp(r.spot.y, t.y, k), s: lerp(r.spot.s, t.s, k) };
@@ -180,7 +187,7 @@ function glide(dt: number): void {
 
 // Islands in drawing order: the zoomed room and a dragged island on top.
 function drawOrder(): Room[] {
-  const list = order.flatMap((k) => rooms.get(k) ?? []);
+  const list = order.flatMap((k) => (hidden.has(k) ? [] : (rooms.get(k) ?? [])));
   const top = (r: Room) => (r.key === press?.key && press.moved ? 2 : r.key === cam.key ? 1 : 0);
   return list.sort((a, b) => top(a) - top(b));
 }
@@ -252,9 +259,13 @@ canvas.addEventListener('pointercancel', () => {
 });
 
 addEventListener('keydown', (e) => {
+  if (e.key === ',') {
+    settings.toggle();
+    return;
+  }
   if (e.key === 'Escape') {
-    hud.toggleLegend(false);
-    focus(null);
+    if (settings.open) settings.toggle(false);
+    else focus(null);
     return;
   }
   const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
@@ -306,7 +317,8 @@ function frame(now: number): void {
       refreshHud();
     }
   }
-  syncRooms(rooms, offices(), now);
+  audio.update(offices(), sky.night, sound.value === 'on');
+  syncRooms(rooms, groupHouses(offices(), grouping.value === 'project'), now);
   for (const r of rooms.values()) updateRoom(r, dt, now, wall);
   const zoomed = cam.key ? rooms.get(cam.key) : undefined;
   if (cam.key && (!zoomed || zoomed.gone)) focus(null);

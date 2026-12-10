@@ -1,4 +1,4 @@
-import type { Office } from '../shared/village.ts';
+import type { House } from './houses.ts';
 import { parseModel } from './model.ts';
 import type { Act } from './rooms.ts';
 import { describe, duration, EFFORT_WORDS } from './words.ts';
@@ -30,7 +30,7 @@ function doing(words: string, detail: string): HTMLElement {
 const TODO_MARK = { completed: '✓', in_progress: '›', pending: '·' } as const;
 
 // Everything known about one office, for the side panel of a zoomed room. `act` is what its character acts out.
-export function renderPanel(panel: HTMLElement, o: Office, act: Act, wall: number): void {
+export function renderPanel(panel: HTMLElement, o: House, act: Act, wall: number): void {
   const facts: [string, string][] = [
     ['Model', o.model ? parseModel(o.model).label : 'unknown'],
     ['Effort', o.effort ? EFFORT_WORDS[o.effort] : 'not set'],
@@ -57,6 +57,15 @@ export function renderPanel(panel: HTMLElement, o: Office, act: Act, wall: numbe
 
   const past = o.history.filter((a) => a.since !== o.activity.since);
   if (past.length) parts.push(section('Before that', ...past.map((a) => doing(describe(a), a.detail))));
+
+  if (o.partners.length) {
+    const rows = o.partners.map((p) => {
+      const row = doing(describe(p.activity), p.activity.kind === 'idle' ? '' : p.activity.detail);
+      row.prepend(el('b', '', `${p.name} `));
+      return row;
+    });
+    parts.push(section('Other sessions here', ...rows));
+  }
 
   if (o.helpers.length) {
     const rows = o.helpers.map((h) => {

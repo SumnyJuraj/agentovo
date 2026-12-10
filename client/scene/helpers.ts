@@ -9,6 +9,7 @@ import type { Frame } from './office.ts';
 import { drawParticles, emitters } from './particles.ts';
 import { type Stance, stance } from './stance.ts';
 
+// Bubbles of little Claudes are smaller; a partner session's main agent has full-size bubbles.
 const BUBBLE_SCALE = 0.7;
 
 // A helper at the bed's own spot lies in the bed.
@@ -73,7 +74,8 @@ export function drawHelperMarks(g: Ctx, r: Room, f: Frame): void {
     if (!bubble || s.leaving || (s.walking && act.kind !== 'asking')) continue;
     g.save();
     g.translate(x, y - (charTop(s.tier) + 4) * size);
-    g.scale(BUBBLE_SCALE, BUBBLE_SCALE);
+    const k = s.partner ? 1 : BUBBLE_SCALE;
+    g.scale(k, k);
     drawBubble(g, bubble, 0, 0, f.t);
     g.restore();
   }

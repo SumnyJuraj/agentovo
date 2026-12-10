@@ -36,61 +36,134 @@ canvas#scene {
   padding: 0 16px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   pointer-events: none;
   z-index: 5;
 }
 
-.wordmark {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
-  color: rgba(255, 255, 255, 0.85);
-  text-shadow: 0 1px 4px rgba(40, 10, 60, 0.45);
-}
-
-.right {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  pointer-events: auto;
-}
-
-.waiting,
-.help,
-.chip {
+.waiting {
   height: 26px;
+  padding: 4px 11px;
   border-radius: 13px;
   font: 500 13px var(--font);
   color: var(--ink);
   background: rgba(255, 248, 238, 0.88);
-  border: 0;
-  box-shadow: 0 3px 10px rgba(30, 10, 50, 0.2);
-}
-
-.waiting {
-  padding: 4px 11px;
   box-shadow:
     0 0 0 2px var(--warn),
     0 3px 10px rgba(30, 10, 50, 0.2);
 }
 
-.help {
-  width: 26px;
+.gear {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 7;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--ink);
+  background: rgba(255, 248, 238, 0.88);
+  box-shadow: 0 3px 10px rgba(30, 10, 50, 0.2);
   cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.3s;
 }
 
-.chip {
-  padding: 0 11px;
+.gear.near,
+.gear:focus-visible,
+.gear[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.settings {
+  position: fixed;
+  top: 48px;
+  left: 10px;
+  z-index: 7;
+  width: min(320px, calc(100vw - 20px));
+  max-height: calc(100vh - 60px);
+  overflow: auto;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(255, 248, 238, 0.95);
+  box-shadow: 0 10px 30px rgba(20, 10, 40, 0.35);
+  font-size: 13px;
+}
+
+.settings summary {
   cursor: pointer;
+  color: #6f5a76;
+}
+
+.settings .legend {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  line-height: 1.5;
+}
+
+.settings .legend li {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.settings .legend span {
+  color: #6f5a76;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.choice legend {
+  width: 100%;
+  margin-bottom: 5px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
-.chip[aria-pressed="true"] {
+.choice label {
+  cursor: pointer;
+}
+
+.choice input {
+  position: absolute;
+  opacity: 0;
+}
+
+.pill {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: 1px solid #e3d3e2;
+  color: #6f5a76;
+}
+
+.choice input:checked + .pill {
+  border-color: #b9a3c4;
+  background: #fff;
   color: var(--ink);
-  box-shadow:
-    0 0 0 2px #b9a3c4,
-    0 3px 10px rgba(30, 10, 50, 0.2);
+  box-shadow: 0 0 0 1px #b9a3c4;
+}
+
+.choice input:focus-visible + .pill {
+  outline: 2px solid #b9a3c4;
+  outline-offset: 2px;
 }
 
 #tags {
@@ -260,11 +333,6 @@ canvas#scene {
   pointer-events: none;
 }
 
-.overlay.dim {
-  background: rgba(20, 10, 40, 0.4);
-  pointer-events: auto;
-}
-
 .card {
   max-width: 400px;
   padding: 18px 24px;
@@ -293,35 +361,6 @@ canvas#scene {
   font: 500 14px var(--font);
   color: var(--ink);
   cursor: pointer;
-}
-
-.legend {
-  max-width: 560px;
-  max-height: 86vh;
-  overflow: auto;
-  text-align: left;
-}
-
-.legend ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: 13.5px;
-  line-height: 1.7;
-}
-
-.legend li {
-  display: grid;
-  grid-template-columns: 110px 1fr;
-  gap: 8px;
-}
-
-.legend b {
-  font-weight: 600;
-}
-
-.legend span {
-  color: #6f5a76;
 }
 
 /* Last, so it wins over the display of any class above. */
