@@ -49,7 +49,8 @@ function toSession(file: RegistryFile, parentPid: number | undefined): RegistryS
     // A derived name is the folder name plus a suffix; only a name the person or the app chose counts.
     name: file.nameSource === 'derived' ? '' : (file.name ?? ''),
     desktop: file.entrypoint === 'claude-desktop',
-    status: file.status === undefined || file.status === 'idle' ? 'idle' : 'busy',
+    status:
+      file.status === undefined || file.status === 'idle' ? 'idle' : file.status === 'waiting' ? 'waiting' : 'busy',
     cwd: file.cwd,
     startedAt: file.startedAt,
   };

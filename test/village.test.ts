@@ -95,7 +95,7 @@ test('a helper lives on its own events, outlives Stop, leaves on SubagentStop an
   assert.equal(only(state).helpers[0]?.type, 'Explore');
 
   send(state, 300, { hook_event_name: 'Stop' });
-  assert.equal(look(state), 'idle/');
+  assert.equal(look(state), 'idle/done');
   assert.deepEqual(helperIds(), ['h1']);
 
   send(state, 400, { hook_event_name: 'SubagentStop', agent_id: 'h1' });
@@ -103,13 +103,29 @@ test('a helper lives on its own events, outlives Stop, leaves on SubagentStop an
   assert.deepEqual(helperIds(), []);
   send(state, 500, { hook_event_name: 'PreToolUse', agent_id: 'h1', tool_name: 'Read', tool_use_id: 't2' });
   assert.deepEqual(helperIds(), ['h1']);
-  assert.equal(look(state), 'idle/');
+  assert.equal(look(state), 'idle/done');
 });
 
-test('PermissionRequest asks, Interrupt rests, StopFailure rests with an error', () => {
+test('PermissionRequest asks until the person answers, Interrupt rests, StopFailure rests with an error', () => {
   const state = createVillage();
-  send(state, 0, { hook_event_name: 'PermissionRequest', tool_name: 'Bash' });
+  const registry = (status: SessionInfo['status']) =>
+    applyRegistry(
+      state,
+      new Map([['s1', { pid: 9, parentPid: undefined, name: '', desktop: false, status, cwd, startedAt: 0 }]]),
+      0,
+    );
+  send(state, 0, {
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_use_id: 't1',
+    tool_input: { command: 'npm test' },
+  });
+  send(state, 0, { hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test' } });
+  registry('waiting');
   assert.equal(look(state), 'asking/permission');
+  registry('busy');
+  assert.equal(look(state), 'terminal/test');
+  assert.equal(only(state).tools, 1);
   send(state, 100, { hook_event_name: 'Interrupt' });
   assert.equal(look(state), 'idle/');
   send(state, 200, { hook_event_name: 'StopFailure' });

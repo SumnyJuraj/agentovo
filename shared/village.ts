@@ -40,6 +40,8 @@ export type Office = {
   helpers: Helper[];
   history: Activity[];
   leaving: boolean;
+  // Tool calls of the office and its subagents.
+  tools: number;
 };
 
 export type Village = { now: number; offices: Office[] };

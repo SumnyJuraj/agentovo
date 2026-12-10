@@ -132,6 +132,7 @@ export function createDemo(wall: number): Office[] {
       helpers: Array.from({ length: seed.helpers ?? 0 }, (_, h) => helper(pick(HELPER_TYPES, h), wall)),
       history: [a],
       leaving: false,
+      tools: 12 + i * 9,
     };
   });
 }
@@ -159,6 +160,7 @@ export function tickDemo(offices: Office[], wall: number): Office[] {
       errorAt: Math.random() < 0.08 ? wall : o.errorAt,
       todos: step[0] === 'planning' ? todosAt(Math.floor(Math.random() * 4)) : o.todos,
       history: [a, ...o.history].slice(0, 4),
+      tools: o.tools + 1,
     };
   });
   return changed ? out : offices;

@@ -9,7 +9,7 @@ export type SessionInfo = {
   parentPid: number | undefined;
   name: string;
   desktop: boolean;
-  status: 'busy' | 'idle';
+  status: 'busy' | 'idle' | 'waiting';
 };
 export type RegistrySession = SessionInfo & { cwd: string; startedAt: number };
 
@@ -36,8 +36,9 @@ const todosSchema = z.array(
   }),
 );
 
-// Tool pairing of one character: the running tool and the end of the last tool, which turns into thinking after a quiet spell.
-type Tooling = { activeTool: string | undefined; toolDoneAt: number | undefined };
+// Tool pairing of one character: the running tool, the end of the last tool, which turns into thinking after a quiet
+// spell, and the tool that waits for the person's permission, shown once the person allows it.
+type Tooling = { activeTool: string | undefined; toolDoneAt: number | undefined; approval: Activity | undefined };
 type HelperState = Helper & Tooling & { lastEvent: number };
 type OfficeState = Omit<Office, 'helpers'> &
   Tooling & {
@@ -51,6 +52,7 @@ type OfficeState = Omit<Office, 'helpers'> &
     title: string;
     registryName: string;
     clearedAt: number | undefined;
+    status: SessionInfo['status'] | undefined;
   };
 type Actor = { activity: Activity; errorAt: number } & Tooling;
 
@@ -66,7 +68,7 @@ export function applyEvent(state: VillageState, event: HookEvent, now: number, i
   office.sessionIds.add(event.session_id);
   office.lastEvent = now;
   office.hookSeen = true;
-  if (info) useInfo(office, info);
+  if (info) useInfo(office, info, now);
   if (event.model) office.model = event.model;
   if (event.effort && isEffort(event.effort.level)) office.effort = event.effort.level;
   if (event.agent_id) {
@@ -94,13 +96,17 @@ function applyOfficeEvent(office: OfficeState, event: HookEvent, now: number): v
       setActivity(office, activity('thinking', now, 'prompt'));
       break;
     case 'Notification':
+      // The prompt's notification comes seconds after `PermissionRequest` and keeps the waiting tool.
       if (askingNotifications.includes(event.notification_type ?? '')) {
-        setActivity(office, activity('asking', now, 'permission'));
-      } else if (event.notification_type === 'idle_prompt') {
+        if (office.activity.variant !== 'permission') setActivity(office, activity('asking', now, 'permission'));
+      } else if (event.notification_type === 'idle_prompt' && office.activity.kind !== 'idle') {
         setActivity(office, activity('idle', now));
       }
       break;
     case 'Stop':
+      office.activeTool = undefined;
+      setActivity(office, activity('idle', now, 'done'));
+      break;
     case 'Interrupt':
       office.activeTool = undefined;
       setActivity(office, activity('idle', now));
@@ -124,7 +130,7 @@ function applyOfficeEvent(office: OfficeState, event: HookEvent, now: number): v
       else leave(office, now);
       break;
     default:
-      applyToolEvent(office, office.finishedTools, event, now);
+      applyToolEvent(office, office, event, now);
   }
 }
 
@@ -148,33 +154,38 @@ function applyHelperEvent(office: OfficeState, event: HookEvent, agentId: string
       errorAt: 0,
       activeTool: undefined,
       toolDoneAt: undefined,
+      approval: undefined,
       lastEvent: now,
     };
     office.helpers.push(helper);
   }
   helper.lastEvent = now;
-  applyToolEvent(helper, office.finishedTools, event, now);
+  applyToolEvent(helper, office, event, now);
 }
 
 // Async hooks arrive out of order, so `PreToolUse` and its `PostToolUse` pair by `tool_use_id`.
-function applyToolEvent(actor: Actor, finishedTools: string[], event: HookEvent, now: number): void {
+// `office` holds the finished tool ids and the tool count, shared by the office and its helpers.
+function applyToolEvent(actor: Actor, office: OfficeState, event: HookEvent, now: number): void {
   const id = event.tool_use_id;
   switch (event.hook_event_name) {
     case 'PreToolUse':
-      if (id && finishedTools.includes(id)) return;
+      if (id && office.finishedTools.includes(id)) return;
+      office.tools += 1;
       actor.activeTool = id;
       setActivity(actor, toolActivity(event.tool_name ?? '', event.tool_input ?? {}, now));
       break;
     case 'PostToolUse':
     case 'PostToolUseFailure':
-      rememberFinished(finishedTools, id);
+      rememberFinished(office.finishedTools, id);
       if (event.hook_event_name === 'PostToolUseFailure' || failedResponse(event.tool_response)) actor.errorAt = now;
       if (id !== actor.activeTool) return;
       actor.activeTool = undefined;
+      actor.approval = undefined;
       actor.toolDoneAt = now;
       break;
     case 'PermissionRequest':
       setActivity(actor, activity('asking', now, 'permission'));
+      actor.approval = toolActivity(event.tool_name ?? '', event.tool_input ?? {}, now);
       break;
   }
 }
@@ -196,6 +207,7 @@ function failedResponse(response: unknown): boolean {
 function setActivity(actor: Actor, next: Activity): void {
   actor.activity = next;
   actor.toolDoneAt = undefined;
+  actor.approval = undefined;
 }
 
 function activity(kind: ActivityKind, now: number, variant = ''): Activity {
@@ -217,7 +229,15 @@ function officeName(office: OfficeState): string {
   return office.title || office.registryName || office.cwd.split(/[\\/]/).pop() || 'Claude';
 }
 
-function useInfo(office: OfficeState, info: SessionInfo): void {
+// The registry shows `waiting` while a permission dialog is open; when it changes, the person has answered.
+// No hook tells that, so a waiting tool shows its own activity from then until it ends.
+function useInfo(office: OfficeState, info: SessionInfo, now: number): void {
+  if (office.status === 'waiting' && info.status !== 'waiting') {
+    for (const actor of [office, ...office.helpers]) {
+      if (actor.approval) setActivity(actor, { ...actor.approval, since: now });
+    }
+  }
+  office.status = info.status;
   office.pid = info.pid;
   office.parentPid = info.parentPid;
   office.desktop = info.desktop;
@@ -266,8 +286,10 @@ function addOffice(state: VillageState, sessionId: string, cwd: string, startedA
     helpers: [],
     history: [],
     leaving: false,
+    tools: 0,
     activeTool: undefined,
     toolDoneAt: undefined,
+    approval: undefined,
     pid: undefined,
     parentPid: undefined,
     sessionIds: new Set([sessionId]),
@@ -277,6 +299,7 @@ function addOffice(state: VillageState, sessionId: string, cwd: string, startedA
     title: '',
     registryName: '',
     clearedAt: undefined,
+    status: undefined,
   };
   office.name = officeName(office);
   state.offices.set(sessionId, office);
@@ -292,8 +315,8 @@ export function applyRegistry(state: VillageState, sessions: Map<string, Registr
       addOffice(state, sessionId, session.cwd, session.startedAt);
     if (office.leaving) continue;
     office.sessionIds.add(sessionId);
-    useInfo(office, session);
-    const kind = session.status === 'busy' ? 'thinking' : 'idle';
+    useInfo(office, session, now);
+    const kind = session.status === 'idle' ? 'idle' : 'thinking';
     if (!office.hookSeen && office.activity.kind !== kind) setActivity(office, activity(kind, now));
   }
 }
@@ -374,6 +397,7 @@ export function snapshot(state: VillageState, now: number): Village {
       helpers: [...office.helpers.map(toHelper), ...(nested.get(office) ?? [])],
       history: office.history,
       leaving: office.leaving,
+      tools: office.tools,
     })),
   };
 }

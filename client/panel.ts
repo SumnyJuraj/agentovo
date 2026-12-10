@@ -36,6 +36,7 @@ export function renderPanel(panel: HTMLElement, o: Office, act: Act, wall: numbe
     ['Effort', o.effort ? EFFORT_WORDS[o.effort] : 'not set'],
     ['Runs in', o.desktop ? 'the desktop app' : 'a terminal'],
     ['Running for', duration(wall - o.startedAt)],
+    ['Tools used', String(o.tools)],
   ];
   const table = el('dl', 'facts');
   for (const [k, v] of facts) table.append(el('dt', '', k), el('dd', '', v));
