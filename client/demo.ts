@@ -60,7 +60,7 @@ const SEEDS: Seed[] = [
   { name: 'docs-site', model: 'claude-mythos-1', effort: 'xhigh' },
   { name: 'mobile-app', model: 'claude-opus-4-7', effort: null },
   { name: 'infra', model: 'claude-sonnet-4-6', effort: 'high' },
-  { name: 'design-system', model: 'claude-3-5-haiku-20241022', effort: 'medium' },
+  { name: 'design-system', model: 'claude-3-5-haiku-20241022', effort: 'medium', resting: true },
 ];
 
 const pick = <T>(list: T[], i: number): T => {

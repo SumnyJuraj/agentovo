@@ -49,13 +49,7 @@ export function drawHelperMarks(g: Ctx, r: Room, f: Frame): void {
     const [x, y] = feet(s);
     const size = CHAR_SCALE * s.tier.size;
     const act = s.helper.activity;
-    emitters(
-      s.fx,
-      { act, walking: s.walking, face: s.face, asleep: false, tier: s.tier.lvl, effort: null },
-      f.dt,
-      x,
-      y - 13 * size,
-    );
+    emitters(s.fx, { act, walking: s.walking, face: s.face, asleep: false, tier: s.tier.lvl }, f.dt, x, y - 13 * size);
     drawParticles(g, s.fx, f.dt);
     const bubble = bubbleFor(act, s.helper.errorAt, f.wall);
     if (!bubble || s.leaving || (s.walking && act.kind !== 'asking')) continue;

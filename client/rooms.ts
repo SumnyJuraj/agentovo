@@ -1,4 +1,5 @@
 import type { Activity, Helper, Office } from '../shared/village.ts';
+import type { Spot } from './layout.ts';
 import { parseModel } from './model.ts';
 import { helperTier, type Tier, tierOf } from './scene/claude.ts';
 import { type Decor, makeDecor } from './scene/decor.ts';
@@ -51,6 +52,8 @@ export type Room = Walker & {
   born: number;
   gone: number;
   layers: Map<string, Layers>;
+  // Where the island floats in the village; it glides towards its place in the layout. Null before the first layout.
+  spot: Spot | null;
   // Keyed by helper id, in the order the helpers came.
   helpers: Map<string, HelperSprite>;
 };
@@ -89,6 +92,7 @@ function createRoom(o: Office, now: number): Room {
     born: now,
     gone: 0,
     layers: new Map(),
+    spot: null,
     helpers: new Map(),
   };
   const [sx, sy] = P(r.x, r.y);
@@ -238,3 +242,6 @@ export function roomAlpha(r: Room, now: number): number {
   if (r.gone) a = Math.min(a, clamp(1 - (now - r.gone) / ROOM_FADE_MS, 0, 1));
   return a;
 }
+
+// A resting office: its character is idle and no helper works for it.
+export const isResting = (r: Room): boolean => r.act.kind === 'idle' && r.office.helpers.length === 0;
