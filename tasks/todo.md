@@ -54,3 +54,19 @@
 - Strict canvas mock: all demo activities, hours 3–21, every theme, rain/snow/rainbow, focus and lift: no errors.
 - Screenshots checked: day/night room zones and light, sleeping with lights off, all five themes, autumn rainbow, night rain at the lighthouse, winter cabin, bridge + lifted waiting island + dimmed neighbours, focused timeline.
 - Server timeline tested with simulated events: tool-call writing time is attributed to the tool, idle and thinking are separated, failures are marked.
+
+## Round 3 – all suggestions + performance (2026-12-10)
+Baseline (headless Firefox, software canvas, 4 demo islands): 154 ms/frame; island 25 %, walls 17 %, sky 16 %, floor 8 %.
+- [x] Perf: glow sprites instead of a new radial gradient per call; batched stars
+- [x] Perf: sky drawn from a cached layer (gradient + sun + hills), only moving things live
+- [x] Perf: per-island static layer (island, floor, walls) cached in an offscreen canvas at the exact device scale, covering only the visible part; animated bits (window, clock, portal swirl, runes, light pools, lighthouse beam) drawn live; rebuilt on scale / night step / todos / season change
+- [x] Perf: re-measure, target ≥ 2× faster → 163 → 75 ms (overview, 2.2×), zoomed 68 ms; static furniture behind moving things is cached too; adaptive 30 fps when frames are expensive
+- [ ] 1 Context jar (context window fill from the transcript, emptied on compaction)
+- [ ] 2 Paper pile = uncommitted git changes; commit ties it into a bundle, push flies it away
+- [ ] 3 Real diff on the monitor: file tab + green/red lines (+N −M)
+- [ ] 4 Timeline hover (what was happening) + click to replay that moment in the room
+- [ ] 5 Model change transformation (glow + swap)
+- [ ] 6 Trophies on a shelf for project milestones (persisted per project)
+- [ ] 7 Room gets lived-in with time spent on the project (persisted)
+- [ ] 9 Mini window (Document Picture-in-Picture, always on top; popup fallback)
+- [ ] README, screenshots, commit + push

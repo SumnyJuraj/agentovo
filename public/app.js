@@ -35,11 +35,14 @@ const rgba = (hex, a) => { const [r, g, b] = hex2rgb(hex); return `rgba(${r},${g
 
 let SEASON = 'summer', RAIN = 0, RAINBOW = 0; // weather: RAIN / RAINBOW fade 0..1
 let NIGHT = 0; // 0 = day, 1 = night
+// Render passes: 'all' draws everything; 'bg' only the static parts (into an island's cached layer); 'fg' only what moves
+let PASS = 'all';
+const BG = () => PASS !== 'fg', FG = () => PASS !== 'bg';
 const T = (c) => mix(c, '#2b2858', NIGHT * 0.3); // night-time interior tint
 
 // ───────────────────────── canvas ─────────────────────────
 const cv = document.getElementById('scene');
-const ctx = cv.getContext('2d');
+let ctx = cv.getContext('2d');             // swapped for an offscreen context while a cached layer is drawn
 let W = 0, H = 0, DPR = 1;
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -69,11 +72,22 @@ function ptext(str, u, v, font, color, align = 'left') {
   ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(str, 0, 0); ctx.restore();
 }
 function rrect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
+const _glow = new Map();
+function glowSprite(color) {                                           // radial falloff of one colour, drawn once
+  let c = _glow.get(color);
+  if (!c) {
+    c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    gr.addColorStop(0, rgba(color, 1)); gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128); _glow.set(color, c);
+  }
+  return c;
+}
 function glow(x, y, r, color, a) {
   if (a <= 0.01) return;
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-  g.addColorStop(0, rgba(color, a)); g.addColorStop(1, rgba(color, 0));
-  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  const k = ctx.globalAlpha; ctx.globalAlpha = k * Math.min(1, a);
+  ctx.drawImage(glowSprite(color), x - r, y - r, r * 2, r * 2);
+  ctx.globalAlpha = k;
 }
 function star4(x, y, r, color, a = 1) {
   ctx.fillStyle = rgba(color, a); ctx.beginPath();
@@ -143,16 +157,49 @@ function drawSkyBirds(t) {
   for (const [dx, dy] of [[0, 0], [-16, 8], [-30, -4], [-44, 10]]) { const f = Math.sin(t * 9 + dx) * 3; const x = x0 + dx, y = y0 + dy; ctx.beginPath(); ctx.moveTo(x - 6, y - f); ctx.quadraticCurveTo(x - 3, y - 3, x, y); ctx.quadraticCurveTo(x + 3, y - 3, x + 6, y - f); ctx.stroke(); }
 }
 
+const skyCache = { key: '', back: null, hills: null };
+function layerCanvas(c) { c = c || document.createElement('canvas'); c.width = Math.ceil(W * DPR); c.height = Math.ceil(H * DPR); const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0); return [c, g]; }
 function drawSky(t) {
+  // the static parts (gradient, sun or moon, hills) change only with the hour – drawn into two cached layers
+  // without a rainbow nothing moving overlaps the hills, so they go into the same layer (one full-screen blit, not two)
+  const split = RAINBOW > 0.01, key = [W, H, DPR, Math.round(HOUR * 30), Math.round(RAIN * 20), split].join();
+  if (skyCache.key !== key) {
+    skyCache.key = key;
+    const main = ctx;
+    let g; [skyCache.back, g] = layerCanvas(skyCache.back); ctx = g; drawSkyBack(); if (!split) drawHills();
+    if (split) { [skyCache.hills, g] = layerCanvas(skyCache.hills); ctx = g; drawHills(); }
+    ctx = main;
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(skyCache.back, 0, 0); ctx.restore();
+  // stars twinkle: grouped by brightness so they take a handful of fills instead of 170
+  if (NIGHT > 0.03) {
+    const B = 6, groups = Array.from({ length: B }, () => []);
+    for (const s of STARS) { const k = 0.45 + 0.55 * Math.sin(t * 1.3 + s.p); if (NIGHT * k > 0.03) groups[Math.min(B - 1, Math.floor(k * B))].push(s); }
+    groups.forEach((list, i) => {
+      if (!list.length) return;
+      ctx.fillStyle = `rgba(255,250,235,${(NIGHT * (i + 0.5) / B).toFixed(3)})`; ctx.beginPath();
+      for (const s of list) { ctx.moveTo(s.x * W + s.r, s.y * H); ctx.arc(s.x * W, s.y * H, s.r, 0, TAU); }
+      ctx.fill();
+    });
+  }
+  drawSkyLive(t);
+  if (split) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(skyCache.hills, 0, 0); ctx.restore(); }
+  // fireflies
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = 'rgb(255,250,200)';
+  for (const f of FLIES) {
+    const x = (f.x + Math.sin(t * 0.13 + f.p) * 0.03) * W, y = (f.y + Math.cos(t * 0.17 + f.q) * 0.03) * H;
+    const a = (0.12 + 0.6 * NIGHT) * (0.5 + 0.5 * Math.sin(t * 2.4 + f.p * 3));
+    glow(x, y, 9, '#fff2a0', a * 0.8);
+    ctx.globalAlpha = a; ctx.fillRect(x - 1, y - 1, 2, 2); ctx.globalAlpha = 1;
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+function drawSkyBack() {
   const [c0, c1, c2] = SKYC;
   const g = ctx.createLinearGradient(0, 0, 0, H);
   g.addColorStop(0, c0); g.addColorStop(0.55, c1); g.addColorStop(1, c2);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-
-  for (const s of STARS) {
-    const a = NIGHT * (0.45 + 0.55 * Math.sin(t * 1.3 + s.p));
-    if (a > 0.03) { ctx.fillStyle = `rgba(255,250,235,${a})`; ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, TAU); ctx.fill(); }
-  }
   // sun / moon along an arc
   const night = HOUR >= 18 || HOUR < 6;
   const p = night ? ((HOUR + 6) % 24) / 12 : (HOUR - 6) / 12;
@@ -165,6 +212,9 @@ function drawSky(t) {
     glow(bx, by, 170, '#fff0b8', 0.55);
     ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(bx, by, 30, 0, TAU); ctx.fill();
   }
+}
+function drawSkyLive(t) {
+  const [c0, c1] = SKYC;
   // distant mini islands
   for (const m of MINI) {
     const x = m.x * W, y = m.y * H + Math.sin(t * 0.5 + m.p) * 6, s = m.s;
@@ -188,7 +238,8 @@ function drawSky(t) {
     ['#ff6b6b', '#ffa94d', '#ffe066', '#8ce99a', '#74c0fc', '#9775fa'].forEach((c, i) => { ctx.strokeStyle = rgba(c, 0.22 * RAINBOW); ctx.beginPath(); ctx.arc(W * 0.62, H * 0.98, H * 0.62 - i * 9, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke(); });
   }
   drawSkyBirds(t);
-  // hills
+}
+function drawHills() {
   const hills = [
     [0.78, 0.07, mix('#a9c7e8', '#3b3470', NIGHT), 0.9],
     [0.86, 0.06, mix('#8fbf8a', '#2f2a5e', NIGHT), 1.7],
@@ -200,15 +251,6 @@ function drawSky(t) {
     ctx.lineTo(W, H); ctx.fill();
   }
   if (RAIN > 0.01) { ctx.fillStyle = `rgba(80,90,115,${0.28 * RAIN})`; ctx.fillRect(0, 0, W, H); } // overcast
-  // fireflies
-  ctx.globalCompositeOperation = 'lighter';
-  for (const f of FLIES) {
-    const x = (f.x + Math.sin(t * 0.13 + f.p) * 0.03) * W, y = (f.y + Math.cos(t * 0.17 + f.q) * 0.03) * H;
-    const a = (0.12 + 0.6 * NIGHT) * (0.5 + 0.5 * Math.sin(t * 2.4 + f.p * 3));
-    glow(x, y, 9, '#fff2a0', a * 0.8);
-    ctx.fillStyle = `rgba(255,250,200,${a})`; ctx.fillRect(x - 1, y - 1, 2, 2);
-  }
-  ctx.globalCompositeOperation = 'source-over';
 }
 
 // ───────────────────────── stations in the room ─────────────────────────
@@ -583,6 +625,7 @@ function drawBird(x, y, t, flip) {
 
 // ───────────────────────── drawing the room ─────────────────────────
 function drawIsland(r, t) {
+  if (!BG()) { if (r.theme === 'sea') seaBeam(t); return; }
   const { L, R, B, tip, left, right, crystals, roots } = r.rock;
   // soft glow behind the island
   const gg = ctx.createRadialGradient(0, 110, 30, 0, 110, 300);
@@ -671,18 +714,21 @@ function drawBackDeco(r, t, snowy) {
     ctx.fillStyle = T('#3a3550'); ctx.fillRect(px - 11, ty - 3, 22, 4);
     ctx.fillStyle = mix('#fff6c8', '#ffe08a', NIGHT); ctx.fillRect(px - 8, ty - 17, 16, 14);
     ctx.fillStyle = T('#e0435a'); ctx.beginPath(); ctx.moveTo(px - 11, ty - 17); ctx.lineTo(px + 11, ty - 17); ctx.lineTo(px, ty - 30); ctx.fill();
-    if (NIGHT > 0.2) { // rotating beam
-      ctx.globalCompositeOperation = 'lighter';
-      const a = t * 0.9, len = 260, dir = Math.cos(a);
-      ctx.fillStyle = `rgba(255,240,170,${0.16 * NIGHT * Math.abs(dir)})`;
-      ctx.beginPath(); ctx.moveTo(px, ty - 10); ctx.lineTo(px + dir * len, ty - 10 - 26); ctx.lineTo(px + dir * len, ty - 10 + 26); ctx.fill();
-      glow(px, ty - 10, 40, '#ffe9a0', 0.5 * NIGHT);
-      ctx.globalCompositeOperation = 'source-over';
-    }
+    if (FG()) seaBeam(t);
   }
 }
+function seaBeam(t) { // the lighthouse's rotating beam at night
+  if (NIGHT <= 0.2) return;
+  const [px, py] = P(N + 0.42, -0.42), ty = py - 156;
+  ctx.globalCompositeOperation = 'lighter';
+  const a = t * 0.9, len = 260, dir = Math.cos(a);
+  ctx.fillStyle = `rgba(255,240,170,${0.16 * NIGHT * Math.abs(dir)})`;
+  ctx.beginPath(); ctx.moveTo(px, ty - 10); ctx.lineTo(px + dir * len, ty - 10 - 26); ctx.lineTo(px + dir * len, ty - 10 + 26); ctx.fill();
+  glow(px, ty - 10, 40, '#ffe9a0', 0.5 * NIGHT);
+  ctx.globalCompositeOperation = 'source-over';
+}
 
-function drawFloor(r, t, v) {
+function floorBase(r) {
   poly([P(0, 0), P(N, 0), P(N, N), P(0, N)], T('#e3b583'), T('#b98653'), 1.2);
   ctx.save(); planeF();
   ctx.strokeStyle = rgba(T('#a8723f'), 0.45); ctx.lineWidth = 0.035;
@@ -708,13 +754,19 @@ function drawFloor(r, t, v) {
       const g = ctx.createLinearGradient(0, 0.2, 0, len); g.addColorStop(0, `rgba(${beamC},${beamA})`); g.addColorStop(1, `rgba(${beamC},0)`);
       ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(u0, 0.15); ctx.lineTo(u1, 0.15); ctx.lineTo(u1 + shift, len); ctx.lineTo(u0 + shift, len); ctx.closePath(); ctx.fill();
     }
-    // warm light pools at night (lamp, monitor, terminal)
+    ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.restore();
+}
+function drawFloor(r, t, v) {
+  if (BG()) floorBase(r);
+  if (!FG()) return;
+  const [cx, cy] = RUG;
+  ctx.save(); planeF();
+  if (r.dark < 0.9) { // warm light pools at night (lamp, monitor, terminal)
+    ctx.globalCompositeOperation = 'lighter';
     const lit = 1 - 0.9 * r.dark;
-    for (const [x, y, rad, c, k] of [[9.6, 9.25, 2.6, '255,200,120', 0.22], [1.6, 5.2, 1.6, '127,200,255', v.act === 'coding' ? 0.2 : 0.06], [1.6, 8.5, 1.5, '93,255,154', v.act === 'bash' ? 0.16 : 0.04]]) {
-      const a = k * (0.35 + 0.65 * NIGHT) * lit; if (a < 0.01) continue;
-      const g = ctx.createRadialGradient(x, y, 0, x, y, rad); g.addColorStop(0, `rgba(${c},${a})`); g.addColorStop(1, `rgba(${c},0)`);
-      ctx.fillStyle = g; ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-    }
+    for (const [x, y, rad, c, k] of [[9.6, 9.25, 2.6, '#ffc878', 0.22], [1.6, 5.2, 1.6, '#7fc8ff', v.act === 'coding' ? 0.2 : 0.06], [1.6, 8.5, 1.5, '#5dff9a', v.act === 'bash' ? 0.16 : 0.04]]) glow(x, y, rad, c, k * (0.35 + 0.65 * NIGHT) * lit);
     ctx.globalCompositeOperation = 'source-over';
   }
   // rune circle (subagents)
@@ -775,11 +827,14 @@ function wallPattern(r, col, left, t) {
 
 function drawWalls(r, t, v) {
   const { wallL, wallR, trim } = r.pal;
+  if (BG()) {
   box(-0.4, -0.4, 0, N + 0.4, 0.4, WH, { top: lt(trim, 0.3), py: wallR, px: trim });
   box(-0.4, 0, 0, 0.4, N, WH, { top: lt(trim, 0.3), py: trim, px: wallL });
+  }
 
   // left wall: striped wallpaper, wainscoting
   ctx.save(); planeX(0, N);
+  if (BG()) {
   wallPattern(r, wallL, true, t);
   if (r.T.wall !== 'logs') { ctx.fillStyle = T(dk(wallL, 0.12)); ctx.fillRect(0, 0, N * 16, 30); }
   if (r.T.wall !== 'logs') {
@@ -794,6 +849,8 @@ function drawWalls(r, t, v) {
   ctx.fillStyle = T(mix('#9fd3ff', '#ffe2c4', 0.3)); ctx.fillRect(pu, 66, pw, 26);
   ctx.fillStyle = T('#7cc65a'); ctx.beginPath(); ctx.moveTo(pu, 66); ctx.quadraticCurveTo(pu + 10, 80, pu + 18, 70); ctx.quadraticCurveTo(pu + 26, 78, pu + pw, 68); ctx.lineTo(pu + pw, 66); ctx.fill();
   ctx.fillStyle = T('#ffcf5a'); ctx.beginPath(); ctx.arc(pu + 24, 85, 3, 0, TAU); ctx.fill();
+  }
+  if (FG()) {
   // clock with the real time
   const cu = (N - 3.5) * 16, cz = 92, d = new Date();
   ctx.fillStyle = T('#8a5a35'); ctx.beginPath(); ctx.arc(cu, cz, 10, 0, TAU); ctx.fill();
@@ -803,21 +860,27 @@ function drawWalls(r, t, v) {
   hand(((d.getHours() % 12) + d.getMinutes() / 60) / 12 * TAU, 4.5, 1.4);
   hand(d.getMinutes() / 60 * TAU, 6.5, 1);
   ctx.strokeStyle = '#e0435a'; hand(d.getSeconds() / 60 * TAU, 6.5, 0.5);
+  }
+  if (BG()) {
   // wall lamp
   ctx.fillStyle = T('#c8962e'); ctx.fillRect((N - 1.6) * 16, 74, 3, 8);
   ctx.fillStyle = T('#fff0c0'); ctx.beginPath(); ctx.moveTo((N - 1.6) * 16 - 4, 92); ctx.lineTo((N - 1.6) * 16 + 7, 92); ctx.lineTo((N - 1.6) * 16 + 5, 82); ctx.lineTo((N - 1.6) * 16 - 2, 82); ctx.fill();
+  }
   ctx.restore();
 
   // right wall: dots, window, chalkboard, portal
   ctx.save(); planeY(0, 0);
+  if (BG()) {
   wallPattern(r, wallR, false, t);
   if (r.T.wall !== 'logs') {
     ctx.fillStyle = T(dk(wallR, 0.12)); ctx.fillRect(0, 0, N * 16, 30);
     ctx.fillStyle = T(dk(wallR, 0.25)); ctx.fillRect(0, 28, N * 16, 3); ctx.fillRect(0, 0, N * 16, 4);
   }
+  }
 
-  // window
+  // window (live: sky, clouds, rain, birds)
   const wu = 40, ww = 38, wz = 46, wh = 50;
+  if (FG()) {
   const sg = ctx.createLinearGradient(0, wz + wh, 0, wz);
   sg.addColorStop(0, SKYC[0]); sg.addColorStop(1, SKYC[2]);
   ctx.fillStyle = T('#8a5a35'); ctx.fillRect(wu - 4, wz - 4, ww + 8, wh + 8);
@@ -839,6 +902,8 @@ function drawWalls(r, t, v) {
   ctx.beginPath(); ctx.moveTo(wu + ww + 6, wz + wh + 6); ctx.quadraticCurveTo(wu + ww - 4, wz + 30, wu + ww + 2, wz - 2); ctx.lineTo(wu + ww + 8, wz - 2); ctx.fill();
   ctx.fillStyle = T('#a0703c'); ctx.fillRect(wu - 8, wz - 6, ww + 16, 3);
   if (SEASON === 'winter' || r.theme === 'winter') { ctx.fillStyle = '#f6f9ff'; ctx.fillRect(wu - 8, wz - 3, ww + 16, 2); ctx.fillRect(wu, wz, ww, 3); }
+  }
+  if (BG()) {
 
   // chalkboard with tasks
   const bu = 84, bw = 46, bz = 34, bh = 50;
@@ -866,13 +931,17 @@ function drawWalls(r, t, v) {
   }
   ctx.fillStyle = T('#8a5a35'); ctx.fillRect(bu - 4, bz - 6, bw + 8, 3);
 
+  }
   // magic portal
   const pc = 146, pz = 52, pi = v.portal;
   const arch = (rad, w) => { ctx.beginPath(); ctx.moveTo(pc - w, 2); ctx.lineTo(pc - w, pz); ctx.arc(pc, pz, rad, Math.PI, 0, true); ctx.lineTo(pc + w, 2); ctx.closePath(); };
+  if (BG()) {
   arch(16, 16); ctx.fillStyle = T('#8d8aa6'); ctx.fill();
   ctx.strokeStyle = rgba(T('#5c5975'), 0.7); ctx.lineWidth = 0.8;
   for (let k = 0; k < 7; k++) { const a = Math.PI * k / 6; ctx.beginPath(); ctx.moveTo(pc + Math.cos(a) * 11, pz + Math.sin(a) * 11); ctx.lineTo(pc + Math.cos(a) * 16, pz + Math.sin(a) * 16); ctx.stroke(); }
   for (const z of [12, 26, 40]) { ctx.beginPath(); ctx.moveTo(pc - 16, z); ctx.lineTo(pc - 11, z); ctx.moveTo(pc + 11, z); ctx.lineTo(pc + 16, z); ctx.stroke(); }
+  }
+  if (FG()) {
   ctx.save(); arch(11, 11); ctx.clip();
   const vg = ctx.createRadialGradient(pc, pz - 12, 2, pc, pz - 12, 40);
   vg.addColorStop(0, mix('#f3d9ff', '#ffffff', pi * 0.5)); vg.addColorStop(0.4, '#a170ff'); vg.addColorStop(1, '#2d1a6b');
@@ -881,6 +950,7 @@ function drawWalls(r, t, v) {
   const sp = t * (0.8 + pi * 3);
   for (let k = 0; k < 4; k++) { ctx.beginPath(); for (let s = 0; s < 1; s += 0.04) { const a = sp + k * TAU / 4 + s * 7, rr = s * 14; ctx[s ? 'lineTo' : 'moveTo'](pc + Math.cos(a) * rr, pz - 12 + Math.sin(a) * rr * 1.2); } ctx.stroke(); }
   ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -912,7 +982,7 @@ function drawGrowingPlant(r, t, x, y) {
 // Furniture: array of [depth, draw fn] – sorted together with the character.
 function furniture(r, t, v) {
   const L = [];
-  const add = (d, fn) => L.push([d, fn]);
+  const add = (d, fn, live) => L.push([d, fn, !!live]);   // live: animated right now, never cached
   const active = v.act;
 
   add(2.1, () => { // bookshelf
@@ -937,7 +1007,7 @@ function furniture(r, t, v) {
     ctx.fillStyle = T('#6cbf4f');
     for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.ellipse(px + (k - 2) * 3.2, py - 9 + Math.abs(k - 2) * 1.5 + Math.sin(t + k) * 0.6, 2.2, 5, (k - 2) * 0.4, 0, TAU); ctx.fill(); }
     ctx.strokeStyle = T('#5aa642'); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(px + 3, py - 3); ctx.quadraticCurveTo(px + 9, py + 10, px + 6, py + 24 + Math.sin(t) * 2); ctx.stroke();
-  });
+  }, active === 'reading' || active === 'searching');
 
   add(3.6, () => { // flower pot between the bookshelf and the desk
     box(0.25, 3.15, 0, 0.55, 0.55, 15, '#d9825b');
@@ -967,14 +1037,13 @@ function furniture(r, t, v) {
     } else if (active === 'sleep') {
       ctx.fillStyle = '#05070d'; ctx.fillRect(2, 49, 28, 31);
     } else {
-      ctx.fillStyle = 'rgba(140,200,255,.6)'; ctx.fillRect(4, 74, 10, 1.6); ctx.fillRect(4, 70, 16, 1.6);
-      if (Math.floor(t * 2) % 2) ctx.fillRect(4, 65, 2.5, 2.5);
+      ctx.fillStyle = 'rgba(140,200,255,.6)'; ctx.fillRect(4, 74, 10, 1.6); ctx.fillRect(4, 70, 16, 1.6); ctx.fillRect(4, 65, 2.5, 2.5);
     }
     ctx.restore(); ctx.restore();
     box(0.65, 4.85, 39, 0.35, 1.05, 2, '#efe8f6');
     box(0.85, 6.0, 39, 0.22, 0.22, 7, '#f48fb1');
     if (active === 'coding') { const [mx, my] = P(0.9, 6.1, 48); for (let k = 0; k < 2; k++) { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(mx + k * 3, my); ctx.quadraticCurveTo(mx + k * 3 + Math.sin(t * 3 + k) * 3, my - 5, mx + k * 3, my - 10); ctx.stroke(); } }
-  });
+  }, active === 'coding');
 
   // chair
   add(7.0, () => { box(2.12, 5.2, 0, 0.14, 0.14, 20, '#6d6275'); box(1.88, 4.95, 20, 0.7, 0.7, 5, r.pal.chair); });
@@ -992,7 +1061,7 @@ function furniture(r, t, v) {
     box(0.2, 9.05, 38, 0.3, 0.3, 6, '#d9825b');                       // cactus
     const [kx, ky] = P(0.35, 9.2, 44);
     ctx.fillStyle = T('#5aa642'); rrect(kx - 2.5, ky - 11, 5, 12, 2.5); ctx.fill(); rrect(kx + 1.5, ky - 7, 4, 2.4, 1.2); ctx.fill(); rrect(kx + 3.2, ky - 10, 2.2, 5, 1.1); ctx.fill();
-  });
+  }, active === 'bash');
   add(10.6, () => { box(2.17, 8.43, 0, 0.14, 0.14, 18, '#6d6275'); box(1.98, 8.22, 18, 0.55, 0.55, 4, r.pal.chair); }); // stool
   if (active === 'bash' && v.sub === 'install') {
     add(11.6, () => { box(1.6, 9.0, 0, 0.75, 0.75, 22, '#d4a373'); box(2.45, 9.2, 0, 0.6, 0.6, 16, '#c49060'); box(1.7, 9.1, 22, 0.55, 0.55, 14, '#e0b383'); });
@@ -1007,7 +1076,7 @@ function furniture(r, t, v) {
     for (let k = 0; k < 4; k++) { const x = gx - 12 + ((rot * 8 + k * 7) % 24); ctx.beginPath(); ctx.ellipse(x, gy - 3 + k * 2.2, 3.5, 2.2, k, 0, TAU); ctx.fill(); }
     ctx.restore();
     ctx.strokeStyle = T('#c8962e'); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(gx, gy, 9.5, -1.9, 1.3); ctx.stroke();
-  });
+  }, active === 'research');
 
   add(4.6, () => { // telescope
     const top = P(3.95, 1.1, 40);
@@ -1062,11 +1131,11 @@ function furniture(r, t, v) {
   });
 
   // ── front-left corner: the growing plant (grows with finished tasks) ──
-  add(12.0, () => drawGrowingPlant(r, t, 0.75, 10.75));
+  add(12.0, () => drawGrowingPlant(r, t, 0.75, 10.75), true);
 
   // the cat: naps on the rug, sometimes walks over to Claude, sleeps on the bed with it at night
   const cat = r.cat;
-  add(cat.x + cat.y + 0.02, () => drawCat(cat, t, active === 'asking'));
+  add(cat.x + cat.y + 0.02, () => drawCat(cat, t, active === 'asking'), true);
 
   // lanterns and flowers along the island edge
   add(30, () => {
@@ -1153,7 +1222,7 @@ function drawTerminalScreen(r, t, v) {
   const G = '#7dffa8', D = 'rgba(125,255,168,.45)', F = '500 3.3px JetBrains Mono, monospace';
   if (!on) {
     ptext('$', 3.2, 66, F, D);
-    if (Math.floor(t * 2) % 2) { ctx.fillStyle = D; ctx.fillRect(5.6, 65.6, 1.8, 2.6); }
+    ctx.fillStyle = D; ctx.fillRect(5.6, 65.6, 1.8, 2.6);
     ctx.restore(); return;
   }
   const el = (performance.now() - r.recvAt) / 1000;                    // time since the command started
@@ -1387,6 +1456,45 @@ function drawFlyer(f, now, t) {
   return true;
 }
 
+// ───────────────────────── cached static layer of an island ─────────────────────────
+// The island, floor and walls hardly ever change, so they're drawn once into an offscreen canvas at the exact
+// device scale – only the part that's on screen, plus a margin – and blitted every frame. It's redrawn when the
+// scale settles on a new value, the view leaves the cached part, or something in it changes (night, season, tasks…).
+const ROOM_BOUNDS = [-345, -400, 345, 560];                           // x0, y0, x1, y1 in room units (tree canopy … roots)
+function staticLayer(r, v, cached) {
+  if (params.has('nocache')) return false;
+  const m = ctx.getTransform(), sc = m.a;
+  if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6 || !(sc > 0)) return false;
+  const [bx0, by0, bx1, by1] = ROOM_BOUNDS;
+  const x0 = Math.max(bx0, -m.e / sc), y0 = Math.max(by0, -m.f / sc), x1 = Math.min(bx1, (cv.width - m.e) / sc), y1 = Math.min(by1, (cv.height - m.f) / sc);
+  if (x1 <= x0 || y1 <= y0) return true;                              // off screen: nothing to draw
+  const key = [r.theme, SEASON, Math.round(NIGHT * 40), Math.round(HOUR * 10), r.dark < 0.9, JSON.stringify(v.todos.map((x) => [x.status, x.text])), v.act, v.sub, (r.data.kids || []).length, cached.map((it) => it[0]).join()].join('|');
+  const settled = Math.abs(sc - (r.lastSc || 0)) < sc * 0.002; r.lastSc = sc;
+  let c = r.bg;
+  const covers = c && c.key === key && c.x0 <= x0 && c.y0 <= y0 && c.x1 >= x1 && c.y1 >= y1, ratio = c ? sc / c.sc : 0;
+  let exact = covers && Math.abs(ratio - 1) < 0.004;
+  if (!exact && !(covers && !settled && ratio > 0.4 && ratio < 1.25)) {
+    if (!settled) return false;                                      // still zooming: draw directly until it settles
+    const mx = (x1 - x0) * 0.12, my = (y1 - y0) * 0.12;
+    const cx0 = Math.max(bx0, x0 - mx), cy0 = Math.max(by0, y0 - my), cx1 = Math.min(bx1, x1 + mx), cy1 = Math.min(by1, y1 + my);
+    const w = Math.ceil((cx1 - cx0) * sc), h = Math.ceil((cy1 - cy0) * sc);
+    if (w * h > 14e6) return false;
+    const canvas = (c && c.canvas) || document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext('2d'); g.setTransform(sc, 0, 0, sc, -cx0 * sc, -cy0 * sc);
+    const main = ctx; ctx = g; PASS = 'bg';
+    try { drawIsland(r, 0); drawFloor(r, 0, v); drawWalls(r, 0, v); PASS = 'all'; for (const [, fn] of cached) fn(); } finally { ctx = main; PASS = 'all'; }
+    c = r.bg = { canvas, key, sc, x0: cx0, y0: cy0, x1: cx1, y1: cy1 };
+    exact = true; stats.rebuilds++;
+  }
+  ctx.save();
+  if (exact) { ctx.setTransform(1, 0, 0, 1, Math.round(m.e + c.x0 * sc), Math.round(m.f + c.y0 * sc)); ctx.drawImage(c.canvas, 0, 0); }
+  else ctx.drawImage(c.canvas, c.x0, c.y0, c.x1 - c.x0, c.y1 - c.y0); // scale still changing: stretch the old one for a moment
+  ctx.restore();
+  return true;
+}
+const stats = { rebuilds: 0 };
+
 function drawRoom(r, t, dt, now) {
   const s = r.data;
   const a = r.vact;
@@ -1395,15 +1503,24 @@ function drawRoom(r, t, dt, now) {
     summonGlow: clamp((a === 'summon' ? 1 : 0) + Math.min((s.subagents || 0) + (s.kids || []).length, 1) * 0.7, 0, 1),
     portal: a === 'magic' ? 1 : (s.counts && s.counts.tools ? 0.15 : 0.05),
   };
-  drawIsland(r, t);
-  drawFloor(r, t, v);
-  drawWalls(r, t, v);
-
   const st = stationFor(a, s.sub);
   const atStation = !r.walking && !st.wander;
   const inBed = atStation && !!st.bed;
   updateCat(r, dt, now, a, inBed);
-  const items = furniture(r, t, v);
+  syncKids(r, now);
+  for (const k of r.kids.values()) updateKid(k, t, dt, r);
+  let items = furniture(r, t, v);
+  // Static furniture behind everything that moves goes into the island's cached layer too
+  let front = r.x + r.y;
+  for (const k of r.kids.values()) front = Math.min(front, k.x + k.y);
+  for (const [d, , live] of items) if (live) front = Math.min(front, d);
+  const cached = items.filter(([d, , live]) => !live && (d < front || d >= 30)); // 30 = the island's front edge, never overlapped
+  if (staticLayer(r, v, cached)) { PASS = 'fg'; items = items.filter((it) => !cached.includes(it)); } // the static part came from the cache
+  drawIsland(r, t);
+  drawFloor(r, t, v);
+  drawWalls(r, t, v);
+  PASS = 'all';
+
   const [cx, cy] = inBed ? P(10.87, 7.95, 17) : P(r.x, r.y, r.sitZ);
   const waking = now < r.wakeUntil, oops = r.bug && now - r.bug.t0 < 1600;
   const pose = waking ? 'stretch' : r.walking ? 'walk' : oops ? 'scratch' : (a === 'thinking' && now < r.letterUntil ? 'letter' : st.pose);
@@ -1422,10 +1539,8 @@ function drawRoom(r, t, dt, now) {
   }]);
 
   // little Claudes = running subagents
-  syncKids(r, now);
   const kidBubbles = [];
   for (const k of r.kids.values()) {
-    updateKid(k, t, dt, r);
     const [kx, ky] = P(k.x, k.y);
     const ks = CS * KID.size;
     const kpose = k.walking || !k.st ? 'walk' : k.st.pose;
@@ -1807,7 +1922,7 @@ function drawBridges(lay, cam, t, now) {
 let zoomP = 0, camKey = null;
 const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const ROOM_BOX = { w: 452, h: 350, cy: 36 };                          // the room (walls + floor) in local px
-let zoomMul = 1.3;                                                    // how far in we go (mouse wheel changes it)
+let zoomMul = 1.05;                                                   // how far in we go (mouse wheel changes it)
 function camera(lay, dt) {
   zoomP = clamp(zoomP + (focusKey ? 1 : -1) * dt / 0.9, 0, 1);
   if (focusKey) camKey = focusKey; else if (!zoomP) camKey = null;
@@ -1882,10 +1997,19 @@ const hourOverride = params.has('hour') ? +params.get('hour') : null;
 let lastErr = null;
 function reportError(err) { if (!lastErr) console.error(err); lastErr = err; }
 let timeOffset = 0;
+// Adaptive frame rate: if frames get expensive the calm scene runs at ~30 fps (zooming and dragging stay at full rate)
+let slowAvg = 0, skipOdd = false, busyUntil = 0;
+const fpsParam = +params.get('fps') || 0;
 function frame(rafMs) {
-  step(rafMs + timeOffset);
   requestAnimationFrame(frame);
+  const calm = !drag && rafMs > busyUntil && (zoomP === 0 || zoomP === 1);
+  const want30 = fpsParam ? fpsParam <= 30 : slowAvg > 11;
+  if (calm && want30 && (skipOdd = !skipOdd)) return;
+  const t0 = performance.now();
+  step(rafMs + timeOffset);
+  slowAvg = slowAvg * 0.95 + (performance.now() - t0) * 0.05;
 }
+addEventListener('wheel', () => { busyUntil = performance.now() + 400; }, { passive: true });
 function step(nowMs) {
   const dt = Math.min(0.05, (nowMs - lastT) / 1000); lastT = nowMs;
   const t = nowMs / 1000;
