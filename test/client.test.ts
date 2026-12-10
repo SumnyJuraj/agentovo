@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { grid, ISLAND, row, type Spot, villageBox } from '../client/layout.ts';
 import { parseModel } from '../client/model.ts';
 import { arrange, moveTo } from '../client/order.ts';
+import { crossfadeLoop } from '../client/sound.ts';
 import { bodyAt, clearance, helperPlaces, helperSize, ownPlace, stationFor } from '../client/stations.ts';
 
 test('model id gives the family and label of the look', () => {
@@ -72,4 +73,18 @@ test('helpers never stand on the main character or on each other', () => {
     assert.ok(clearance(a, main) >= 1, `helper ${i} on the main character`);
     for (const b of spots.slice(i + 1)) assert.ok(clearance(a, b) >= 1, `helper ${i} on another helper`);
   }
+});
+
+test('crossfadeLoop strips edge padding and wraps cleanly with no jump', () => {
+  const sr = 1000;
+  const total = sr * 10;
+  const pad = Math.floor(sr * 0.05);
+  const src = new Float32Array(total);
+  for (let i = pad; i < total - pad; i++) src[i] = Math.sin((2 * Math.PI * 5 * i) / sr);
+  const out = crossfadeLoop(src, sr);
+  const last = out[out.length - 1] ?? 0;
+  const first = out[0] ?? 0;
+  assert.ok(out.length > sr * 7 && out.length < total);
+  assert.ok(Math.abs(first - last) < 0.05, `wrap jump too large: ${Math.abs(first - last)}`);
+  for (let i = 0; i < sr; i++) assert.ok(Math.abs(out[i] ?? 0) <= 1.5);
 });
