@@ -1797,7 +1797,7 @@ function drawBridges(lay, cam, t, now) {
 let zoomP = 0, camKey = null;
 const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const ROOM_BOX = { w: 452, h: 350, cy: 36 };                          // the room (walls + floor) in local px
-let zoomMul = 1.7;                                                    // how far in we go (mouse wheel changes it)
+let zoomMul = 1.3;                                                    // how far in we go (mouse wheel changes it)
 function camera(lay, dt) {
   zoomP = clamp(zoomP + (focusKey ? 1 : -1) * dt / 0.9, 0, 1);
   if (focusKey) camKey = focusKey; else if (!zoomP) camKey = null;
