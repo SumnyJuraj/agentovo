@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import type { Village } from '../shared/village.ts';
+
+// An empty Claude config directory keeps this machine's running sessions out of the village.
+process.env.CLAUDE_CONFIG_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-server-'));
+const { startServer } = await import('../server/main.ts');
+
+let village: Awaited<ReturnType<typeof startServer>>;
+let port: number;
+
+before(async () => {
+  village = await startServer({ port: 0 });
+  port = Number(new URL(village.url).port);
+});
+
+after(() => village.close());
+
+function post(body: string, headers: Record<string, string>): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ port, method: 'POST', path: '/hook', headers }, (res) => {
+      res.resume();
+      resolve(res.statusCode ?? 0);
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+function readSnapshot(): Promise<Village> {
+  return new Promise<Village>((resolve, reject) => {
+    const req = http.get({ port, path: '/events', headers: { Host: `localhost:${port}` } }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        text += chunk;
+        const data = text.split('\n').find((line) => line.startsWith('data: '));
+        if (data && text.includes('\n\n', text.indexOf(data))) {
+          req.destroy();
+          resolve(JSON.parse(data.slice('data: '.length)));
+        }
+      });
+    });
+    req.on('error', reject);
+  });
+}
+
+test('POST /hook answers by host, content type and payload', async () => {
+  const host = `127.0.0.1:${port}`;
+  const json = 'application/json';
+  const valid = JSON.stringify({ session_id: 's1', hook_event_name: 'Stop', cwd: '/tmp/demo' });
+  const cases = [
+    { body: valid, host, type: json, status: 204 },
+    { body: '{"session_id":', host, type: json, status: 400 },
+    { body: JSON.stringify({ hook_event_name: 'Stop' }), host, type: json, status: 400 },
+    { body: valid, host, type: 'text/plain', status: 415 },
+    { body: valid, host: 'evil.example:80', type: json, status: 403 },
+  ];
+  for (const { body, host, type, status } of cases) {
+    assert.equal(await post(body, { Host: host, 'Content-Type': type }), status, `${type} ${host} ${body}`);
+  }
+});
+
+test('GET /events sends a snapshot with the office of a posted SessionStart', async () => {
+  const start = { session_id: 's2', hook_event_name: 'SessionStart', cwd: '/tmp/garden', source: 'startup' };
+  const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' };
+  assert.equal(await post(JSON.stringify(start), headers), 204);
+
+  const snapshot = await readSnapshot();
+  assert.ok(snapshot.offices.some((office) => office.cwd === '/tmp/garden'));
+});
+
+test('an office without a hook model takes it from the transcript once the transcript has one', async () => {
+  const transcript = path.join(process.env.CLAUDE_CONFIG_DIR ?? '', 's3.jsonl');
+  await fs.writeFile(transcript, '{"type":"user"}\n');
+  const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' };
+  const event = { session_id: 's3', cwd: '/tmp/orchard', transcript_path: transcript };
+  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'UserPromptSubmit' }), headers), 204);
+  await fs.appendFile(transcript, '{"message":{"model":"claude-opus-5-5"}}\n');
+  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'Stop' }), headers), 204);
+
+  const office = (await readSnapshot()).offices.find((item) => item.cwd === '/tmp/orchard');
+  assert.equal(office?.model, 'claude-opus-5-5');
+});

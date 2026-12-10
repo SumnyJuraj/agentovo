@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { grid, ISLAND, row, type Spot, villageBox } from '../client/layout.ts';
+import { parseModel } from '../client/model.ts';
+import { arrange, moveTo } from '../client/order.ts';
+import { bodyAt, clearance, helperPlaces, helperSize, ownPlace, stationFor } from '../client/stations.ts';
+
+test('model id gives the family and label of the look', () => {
+  const cases: [string, string, string][] = [
+    ['claude-haiku-4-5-20251001', 'haiku', 'Haiku 4.5'],
+    ['claude-3-5-haiku-20241022', 'haiku', 'Haiku 3.5'],
+    ['claude-sonnet-4-6', 'sonnet', 'Sonnet 4.6'],
+    ['claude-opus-4-7[1m]', 'opus', 'Opus 4.7'],
+    ['claude-fable-5-2', 'fable', 'Fable 5.2'],
+    ['claude-mythos-1', 'mythos', 'Mythos 1'],
+    ['us.anthropic.claude-opus-5-5-v1:0', 'opus', 'Opus 5.5'],
+    ['gpt-5', 'sonnet', 'gpt-5'],
+    ['', 'sonnet', ''],
+  ];
+  for (const [id, family, label] of cases) assert.deepEqual(parseModel(id), { family, label }, id);
+});
+
+test('grid and idle row fit every island inside the window without overlap', () => {
+  const inside = (spots: Spot[], w: number, h: number, what: string) => {
+    for (const { x, y, s } of spots) {
+      const left = x - (ISLAND.w / 2) * s;
+      const top = y + ISLAND.top * s;
+      assert.ok(left >= 0 && left + ISLAND.w * s <= w, `${what}: x out of window`);
+      assert.ok(top >= 0 && top + ISLAND.h * s <= h, `${what}: y out of window`);
+    }
+  };
+  for (const [w, h] of [
+    [1440, 900],
+    [800, 1200],
+    [390, 700],
+  ] as const) {
+    const box = villageBox(w, h);
+    for (const n of [1, 4, 8]) {
+      const spots = grid(n, box);
+      assert.equal(spots.length, n);
+      inside(spots, w, h, `grid n=${n} ${w}x${h}`);
+      const tray = row(n, box);
+      inside(tray.spots, w, h, `row n=${n} ${w}x${h}`);
+      const above = grid(n, { ...box, h: tray.top - box.y });
+      for (const { y, s } of above) assert.ok(y + (ISLAND.top + ISLAND.h) * s <= tray.top + 1e-9, 'grid over the row');
+    }
+  }
+});
+
+test('island order keeps known offices, puts new ones last and moves a dragged one', () => {
+  const offices = [
+    { key: 'b', startedAt: 2 },
+    { key: 'new2', startedAt: 9 },
+    { key: 'a', startedAt: 1 },
+    { key: 'new1', startedAt: 5 },
+  ];
+  const order = arrange(['gone', 'b', 'a'], offices);
+  assert.deepEqual(order, ['b', 'a', 'new1', 'new2']);
+  assert.deepEqual(moveTo(order, ['b', 'new1', 'new2'], 'new2', 0), ['new2', 'a', 'b', 'new1']);
+});
+
+test('helpers never stand on the main character or on each other', () => {
+  const coding = stationFor({ kind: 'coding', variant: '' });
+  const main = bodyAt(ownPlace(coding), 1.28);
+  const size = helperSize(4);
+  const place = helperPlaces(main);
+  const spots = [coding, coding, coding, stationFor({ kind: 'thinking', variant: '' })]
+    .map((st) => place(st, size))
+    .map((p) => ({ ...p, size }));
+  assert.deepEqual(spots[0], { x: coding.side[0], y: coding.side[1], face: coding.face, seat: null, size });
+  for (const [i, a] of spots.entries()) {
+    assert.ok(clearance(a, main) >= 1, `helper ${i} on the main character`);
+    for (const b of spots.slice(i + 1)) assert.ok(clearance(a, b) >= 1, `helper ${i} on another helper`);
+  }
+});

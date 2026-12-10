@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agentovo</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -4 18 18' shape-rendering='crispEdges'%3E%3Cg fill='%23D97757'%3E%3Crect x='3' y='0' width='12' height='2'/%3E%3Crect x='3' y='2' width='2' height='2'/%3E%3Crect x='6' y='2' width='6' height='2'/%3E%3Crect x='13' y='2' width='2' height='2'/%3E%3Crect x='3' y='4' width='12' height='4'/%3E%3Crect x='1' y='4' width='2' height='2'/%3E%3Crect x='15' y='4' width='2' height='2'/%3E%3Crect x='4' y='8' width='1' height='2'/%3E%3Crect x='6' y='8' width='1' height='2'/%3E%3Crect x='11' y='8' width='1' height='2'/%3E%3Crect x='13' y='8' width='1' height='2'/%3E%3C/g%3E%3Cg fill='%231d1218'%3E%3Crect x='5' y='2' width='1' height='2'/%3E%3Crect x='12' y='2' width='1' height='2'/%3E%3C/g%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="tags"></div>
+
+    <header id="hud">
+      <span id="waiting" class="waiting" hidden></span>
+    </header>
+
+    <button id="gear" class="gear" type="button" aria-label="Settings" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+        <path
+          fill="currentColor"
+          fill-rule="evenodd"
+          d="M10.3 2h3.4l.5 2.6 1.6.7 2.2-1.5 2.4 2.4-1.5 2.2.7 1.6 2.4.5v3.4l-2.4.5-.7 1.6 1.5 2.2-2.4 2.4-2.2-1.5-1.6.7-.5 2.4h-3.4l-.5-2.4-1.6-.7-2.2 1.5-2.4-2.4 1.5-2.2-.7-1.6L2 13.7v-3.4l2.4-.5.7-1.6-1.5-2.2 2.4-2.4 2.2 1.5 1.6-.7zM12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"
+        />
+      </svg>
+    </button>
+    <aside id="settings" class="settings" hidden></aside>
+
+    <aside id="panel" class="panel"></aside>
+
+    <div id="empty" class="overlay" hidden>
+      <div class="card">
+        <p>No agents yet. Start Claude Code and an island appears.</p>
+        <button id="demo" type="button">Demo</button>
+        <p id="conn" class="muted"></p>
+      </div>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
