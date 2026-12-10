@@ -1,7 +1,7 @@
 import type { Office } from '../shared/village.ts';
 import { parseModel } from './model.ts';
 import type { Act } from './rooms.ts';
-import { describe, duration, EFFORT_WORDS, isAsleep } from './words.ts';
+import { describe, duration, EFFORT_WORDS } from './words.ts';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -45,7 +45,7 @@ export function renderPanel(panel: HTMLElement, o: Office, act: Act, wall: numbe
     el('h2', '', o.name),
     el('div', 'folder', o.cwd),
     table,
-    section('Now', doing(describe(act, isAsleep(act.kind, o.activity.since, wall)), o.activity.detail)),
+    section('Now', doing(describe(act), act.kind === 'idle' ? '' : o.activity.detail)),
   ];
 
   if (o.todos.length) {

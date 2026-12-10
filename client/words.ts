@@ -1,44 +1,46 @@
-import type { Activity, ActivityKind, Effort } from '../shared/village.ts';
+import type { Activity, Effort } from '../shared/village.ts';
 
 // Plain words for what an agent does, for the line under its island and the zoom panel.
 const WORDS: Record<string, string> = {
   arrive: 'arriving',
-  idle: 'resting',
+  idle: 'asleep',
+  'idle/lounge': 'waiting for the first task',
+  'idle/celebrate': 'done',
   'idle/error': 'stopped on an error',
   thinking: 'thinking',
-  'thinking/prompt': 'reading your prompt',
-  coding: 'writing code',
-  reading: 'reading',
+  'thinking/prompt': 'got a task from you',
+  coding: 'editing code',
+  'coding/docs': 'writing docs',
+  reading: 'reading a file',
+  'reading/image': 'looking at an image',
   searching: 'searching the code',
-  'web/search': 'searching the web',
+  'web/search': 'researching the web',
   'web/fetch': 'reading a web page',
-  terminal: 'running a command',
+  terminal: 'typing commands',
   'terminal/test': 'running tests',
-  'terminal/git': 'using git',
+  'terminal/git': 'working with git',
+  'terminal/push': 'pushing to git',
   'terminal/install': 'installing packages',
-  'terminal/build': 'building',
-  'terminal/watch': 'watching a command',
-  'terminal/stop': 'stopping a command',
-  planning: 'planning',
-  'planning/read': 'reading the plan',
+  'terminal/deploy': 'deploying',
+  'terminal/lint': 'tidying code',
+  'terminal/build': 'building the project',
+  'terminal/db': 'working with the database',
+  'terminal/script': 'running a script',
+  'terminal/watch': 'watching a background job',
+  'terminal/stop': 'stopping a process',
+  planning: 'planning tasks',
+  'planning/read': 'reading the task list',
   magic: 'using a skill or tool',
-  mail: 'sending a message',
-  summon: 'starting a helper',
-  asking: 'has a question',
+  mail: 'messaging another agent',
+  summon: 'sending out a little Claude',
+  asking: 'asking you a question',
   'asking/plan': 'wants the plan approved',
-  'asking/permission': 'needs your permission',
+  'asking/permission': 'asking for your permission',
   compact: 'tidying its memory',
-  leave: 'leaving',
+  leave: 'heading home',
 };
 
-const SLEEP_MS = 40000;
-
-// An idle character falls asleep in the armchair a while after it stopped.
-export const isAsleep = (kind: ActivityKind, since: number, wall: number): boolean =>
-  kind === 'idle' && wall - since > SLEEP_MS;
-
-export function describe(a: Pick<Activity, 'kind' | 'variant'>, asleep = false): string {
-  if (asleep && a.variant === '') return 'asleep';
+export function describe(a: Pick<Activity, 'kind' | 'variant'>): string {
   return WORDS[`${a.kind}/${a.variant}`] ?? WORDS[a.kind] ?? a.kind;
 }
 

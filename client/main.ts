@@ -10,7 +10,7 @@ import { WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
 import { AREA, drawOffice, type Frame } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
-import { describe, isAsleep } from './words.ts';
+import { describe } from './words.ts';
 
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
   const e = document.getElementById(id);
@@ -341,14 +341,13 @@ function frame(now: number): void {
     g.restore();
     const small = rowKeys.includes(r.key);
     const quiet = r.act.kind === 'idle' || r.act.kind === 'leave';
-    const asleep = isAsleep(r.act.kind, r.office.activity.since, wall);
     placements.push({
       office: r.office,
       x,
       y,
       s,
       alpha: alpha * clamp(1 - 2 * view.zoomed, 0, 1),
-      line: small ? null : { words: describe(r.act, asleep), detail: quiet ? '' : r.office.activity.detail },
+      line: small ? null : { words: describe(r.act), detail: quiet ? '' : r.office.activity.detail },
     });
   }
   hud.place(placements, { top: SIGN_TOP, bottom: LINE_TOP });

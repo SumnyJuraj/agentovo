@@ -4,28 +4,41 @@ import type { Activity, ActivityKind, Effort, Helper, Office, Todo } from '../sh
 
 type Step = [ActivityKind, string, string];
 
+// Every kind and variant, in the order each office walks through them.
 const STEPS: Step[] = [
-  ['coding', 'edit', 'Cart.tsx'],
-  ['coding', 'write', 'format.ts'],
-  ['reading', '', 'README.md'],
-  ['searching', 'grep', 'useEffect\\('],
+  ['coding', '', 'Cart.tsx'],
+  ['coding', 'docs', 'README.md'],
+  ['reading', '', 'routes.ts'],
+  ['reading', 'image', 'mockup.png'],
+  ['searching', '', 'useEffect\\('],
   ['web', 'search', 'server-sent events in node'],
   ['web', 'fetch', 'developer.mozilla.org'],
-  ['terminal', 'test', 'Run the unit tests'],
-  ['terminal', 'git', 'Commit the cart fix'],
+  ['terminal', 'test', 'npm test'],
+  ['terminal', 'git', 'git commit -m "fix cart"'],
+  ['terminal', 'push', 'git push'],
   ['terminal', 'install', 'npm install zod'],
-  ['terminal', 'build', 'Build the project'],
-  ['terminal', 'run', 'Start the dev server'],
+  ['terminal', 'deploy', 'vercel deploy'],
+  ['terminal', 'lint', 'ruff check .'],
+  ['terminal', 'build', 'npm run build'],
+  ['terminal', 'db', 'psql -c "select 1"'],
+  ['terminal', 'script', 'python train.py'],
+  ['terminal', 'run', 'npm run dev'],
+  ['terminal', 'watch', 'Training the model'],
+  ['terminal', 'stop', ''],
   ['planning', '', ''],
+  ['planning', 'read', ''],
   ['magic', '', 'github'],
   ['mail', '', 'tester'],
   ['summon', '', 'Explore the API routes'],
-  ['asking', 'question', 'Which database should I use?'],
-  ['asking', 'permission', 'Bash: rm -rf dist'],
+  ['asking', 'question', ''],
+  ['asking', 'plan', ''],
+  ['asking', 'permission', 'rm -rf dist'],
   ['thinking', 'prompt', ''],
   ['thinking', '', ''],
   ['compact', '', ''],
-  ['idle', '', ''],
+  ['idle', 'done', ''],
+  ['arrive', '', ''],
+  ['idle', 'error', ''],
 ];
 
 // What helpers do: tools and the thinking between them.
@@ -79,8 +92,9 @@ function todosAt(done: number): Todo[] {
 
 const IDLE: Step = ['idle', '', ''];
 
-// Next change per office key and helper id, in Date.now() ms.
+// Next change per office key and helper id, in Date.now() ms, and the step each office is at.
 const next = new Map<string, number>();
+const stepAt = new Map<string, number>();
 let helperCount = 0;
 
 function helper(type: string, wall: number): Helper {
@@ -117,7 +131,8 @@ export function createDemo(wall: number): Office[] {
   return SEEDS.map((seed, i) => {
     const key = `demo:${seed.name}`;
     next.set(key, wall + 1500 + i * 900);
-    const a = activity(seed.resting ? IDLE : pick(STEPS, i * 5), wall);
+    stepAt.set(key, i * 4);
+    const a = activity(seed.resting ? IDLE : pick(STEPS, i * 4), wall);
     return {
       key,
       name: seed.name,
@@ -137,7 +152,7 @@ export function createDemo(wall: number): Office[] {
   });
 }
 
-// Moves each office on to a random activity every few seconds. Returns the same array when nothing changed.
+// Moves each office on to its next step every few seconds. Returns the same array when nothing changed.
 export function tickDemo(offices: Office[], wall: number): Office[] {
   let changed = false;
   // Demo offices keep the order of SEEDS.
@@ -151,13 +166,15 @@ export function tickDemo(offices: Office[], wall: number): Office[] {
     }
     next.set(o.key, wall + 2600 + Math.random() * 3500);
     changed = true;
-    const step = pick(STEPS, Math.floor(Math.random() * STEPS.length));
+    const at = (stepAt.get(o.key) ?? 0) + 1;
+    stepAt.set(o.key, at);
+    const step = pick(STEPS, at);
     const a = activity(step, wall);
     return {
       ...o,
       helpers,
       activity: a,
-      errorAt: Math.random() < 0.08 ? wall : o.errorAt,
+      errorAt: Math.random() < 0.08 || (step[0] === 'idle' && step[1] === 'error') ? wall : o.errorAt,
       todos: step[0] === 'planning' ? todosAt(Math.floor(Math.random() * 4)) : o.todos,
       history: [a, ...o.history].slice(0, 4),
       tools: o.tools + 1,
