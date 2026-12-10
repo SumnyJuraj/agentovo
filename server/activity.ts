@@ -1,81 +1,90 @@
 import type { Activity, ActivityKind } from '../shared/village.ts';
 
+// Reads only `tool_input` keys that survive the payload trim in `main.ts`.
+
+type Look = [kind: ActivityKind, variant: string];
+
+const toolLooks = new Map<string, Look>([
+  ['Edit', ['coding', '']],
+  ['MultiEdit', ['coding', '']],
+  ['Write', ['coding', '']],
+  ['NotebookEdit', ['coding', '']],
+  ['Read', ['reading', '']],
+  ['LSP', ['reading', '']],
+  ['Grep', ['searching', '']],
+  ['Glob', ['searching', '']],
+  ['ToolSearch', ['searching', '']],
+  ['WebSearch', ['web', 'search']],
+  ['WebFetch', ['web', 'fetch']],
+  ['EnterWorktree', ['terminal', 'git']],
+  ['ExitWorktree', ['terminal', 'git']],
+  ['BashOutput', ['terminal', 'watch']],
+  ['Monitor', ['terminal', 'watch']],
+  ['KillShell', ['terminal', 'stop']],
+  ['TaskStop', ['terminal', 'stop']],
+  ['TodoWrite', ['planning', '']],
+  ['TaskCreate', ['planning', '']],
+  ['TaskUpdate', ['planning', '']],
+  ['EnterPlanMode', ['planning', '']],
+  ['TaskList', ['planning', 'read']],
+  ['TaskGet', ['planning', 'read']],
+  ['Skill', ['magic', '']],
+  ['SendMessage', ['mail', '']],
+  ['Agent', ['summon', '']],
+  ['Task', ['summon', '']],
+  ['AskUserQuestion', ['asking', 'question']],
+  ['ExitPlanMode', ['asking', 'plan']],
+]);
+
+// A program at the start of the command or after `&&`, `;` or a pipe.
+const program = (names: string) => new RegExp(`(^|&&|;|\\|)\\s*(${names})(\\s|$)`);
+
+// The first matching class wins, so a test run inside a git command line counts as a test.
+const bashLooks: [RegExp, Look][] = [
+  [
+    /\b(pytest|jest|vitest|mocha|go test|cargo test|node --test|(npm|pnpm|yarn|bun)( run)? test|unittest|phpunit|rspec|ctest|playwright test)\b/,
+    ['terminal', 'test'],
+  ],
+  [program('git|gh'), ['terminal', 'git']],
+  [
+    /\b(npm|pnpm|yarn|bun) (i|install|add|ci)\b|\bpip3? install\b|\buv (add|sync|pip)\b|\bcargo add\b|\bpoetry (add|install)\b/,
+    ['terminal', 'install'],
+  ],
+  [/\b(build|make|tsc|webpack|gcc|cmake|compile)\b/, ['terminal', 'build']],
+  [program('curl|wget'), ['web', 'fetch']],
+  [program('ls|cat|find|grep|rg|head|tail|tree'), ['searching', '']],
+];
+
 export function toolActivity(name: string, input: Record<string, unknown>, now: number): Activity {
-  const detail = toolDetail(name, input);
-  let kind: ActivityKind = 'thinking';
-  let variant = '';
-  if (['Edit', 'MultiEdit', 'Write', 'NotebookEdit'].includes(name)) kind = 'coding';
-  else if (['Read', 'LSP'].includes(name)) kind = 'reading';
-  else if (['Grep', 'Glob', 'ToolSearch'].includes(name)) kind = 'searching';
-  else if (name === 'WebSearch') {
-    kind = 'web';
-    variant = 'search';
-  } else if (name === 'WebFetch') {
-    kind = 'web';
-    variant = 'fetch';
-  } else if (['BashOutput', 'Monitor'].includes(name)) {
-    kind = 'terminal';
-    variant = 'watch';
-  } else if (['KillShell', 'TaskStop'].includes(name)) {
-    kind = 'terminal';
-    variant = 'stop';
-  } else if (['TodoWrite', 'TaskCreate', 'TaskUpdate', 'EnterPlanMode'].includes(name)) kind = 'planning';
-  else if (['TaskList', 'TaskGet'].includes(name)) {
-    kind = 'planning';
-    variant = 'read';
-  } else if (name === 'Skill' || name.startsWith('mcp__')) kind = 'magic';
-  else if (name === 'SendMessage') kind = 'mail';
-  else if (['Agent', 'Task'].includes(name)) kind = 'summon';
-  else if (name === 'AskUserQuestion') {
-    kind = 'asking';
-    variant = 'question';
-  } else if (name === 'ExitPlanMode') {
-    kind = 'asking';
-    variant = 'plan';
-  } else if (name === 'EnterWorktree' || name === 'ExitWorktree') {
-    kind = 'terminal';
-    variant = 'git';
-  } else if (name === 'Bash') {
-    const command = String(input.command ?? '').trim();
-    const executable = command.split(/\s+/)[0]?.split('/').pop()?.toLowerCase() ?? '';
-    if (/\b(test|vitest|jest|pytest|cargo test|npm test)\b/i.test(command)) {
-      kind = 'terminal';
-      variant = 'test';
-    } else if (['git', 'gh'].includes(executable)) {
-      kind = 'terminal';
-      variant = 'git';
-    } else if (/\b(npm|pnpm|yarn|bun|pip|uv|cargo)\s+(install|add|i)\b/i.test(command)) {
-      kind = 'terminal';
-      variant = 'install';
-    } else if (/\b(build|compile|tsc|vite build)\b/i.test(command)) {
-      kind = 'terminal';
-      variant = 'build';
-    } else if (/\b(curl|wget)\b/i.test(command)) {
-      kind = 'web';
-      variant = 'fetch';
-    } else if (/\b(ls|cat|find|grep|rg|head|tail|tree)\b/i.test(command)) kind = 'searching';
-    else {
-      kind = 'terminal';
-      variant = 'run';
-    }
+  const [kind, variant] = toolLook(name, input);
+  return { kind, variant, detail: toolDetail(name, input), since: now };
+}
+
+function toolLook(name: string, input: Record<string, unknown>): Look {
+  if (name === 'Bash') {
+    const command = text(input.command).toLowerCase();
+    return bashLooks.find(([pattern]) => pattern.test(command))?.[1] ?? ['terminal', 'run'];
   }
-  return { kind, variant, detail, since: now };
+  if (name.startsWith('mcp__')) return ['magic', ''];
+  return toolLooks.get(name) ?? ['thinking', ''];
 }
 
 function toolDetail(name: string, input: Record<string, unknown>): string {
-  const file = input.file_path ?? input.path;
-  if (typeof file === 'string') return file.split(/[\\/]/).pop() ?? '';
-  if (name === 'Bash') return String(input.description ?? input.command ?? '').slice(0, 90);
-  if (name === 'Grep' || name === 'Glob' || name === 'WebSearch')
-    return String(input.pattern ?? input.query ?? '').slice(0, 90);
-  if (name === 'WebFetch' && typeof input.url === 'string') {
-    try {
-      return new URL(input.url).host;
-    } catch {
-      return '';
-    }
-  }
+  if (name === 'Bash') return line(text(input.description) || text(input.command));
+  if (name === 'Grep' || name === 'Glob') return line(text(input.pattern));
+  if (name === 'WebSearch' || name === 'ToolSearch') return line(text(input.query));
+  if (name === 'WebFetch') return URL.parse(text(input.url))?.host ?? '';
+  if (name === 'Agent' || name === 'Task') return line(text(input.description));
   if (name.startsWith('mcp__')) return name.split('__')[1] ?? '';
-  if (name === 'Agent' || name === 'Task') return String(input.description ?? '').slice(0, 90);
-  return '';
+  const file = text(input.file_path) || text(input.notebook_path);
+  return file.split(/[\\/]/).pop() ?? '';
+}
+
+function text(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+// The detail line under an island holds one short line.
+function line(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().slice(0, 90);
 }
