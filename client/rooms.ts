@@ -84,8 +84,8 @@ const FLYER_DELAY_MS = 900;
 const LEAVE_FADE_AT = 3800;
 const ROOM_FADE_MS = 800;
 
-// The activity to act out. `wall` is Date.now(), the clock of the wire times. A new session reads in the armchair
-// until its first task; a finished turn gets a short cheer before bed.
+// The activity to act out. `wall` is Date.now(), the clock of the wire times. A waiting session reads on the rug
+// until its first task; a finished turn gets a short cheer before rest.
 function visualAct(o: Office, wall: number): Act {
   const { kind, variant, since } = o.activity;
   if (o.leaving) return { kind: 'leave', variant: '' };

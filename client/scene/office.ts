@@ -175,24 +175,23 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   drawWallsLive(g, t, f.sky, { todos: o.todos, portal, clock: f.clock });
 
   const st = stationFor(a);
-  const asleep = st.bed === true;
-  const inBed = !r.walking && asleep;
+  const asleep = a.kind === 'idle' && a.variant !== 'lounge' && a.variant !== 'celebrate';
+  const resting = !r.walking && asleep;
   const pos = stance(r, r.tier);
-  // In bed the character lies under the duvet, up to its eyes.
-  const [cx, cy] = inBed ? P(8.62, 8.95, 17) : pos.at;
+  const [cx, cy] = pos.at;
   const k = r.tier;
   const cs = CHAR_SCALE * k.size * pos.size;
-  const [sw, sh] = inBed ? [CHAR_SCALE * 0.95, CHAR_SCALE * 0.8] : [cs, cs];
+  const [sw, sh] = [cs, cs];
   const ch: Character = {
     t: t + r.decor.phase,
     tier: k,
     seed: r.decor.phase,
     pose: r.walking ? 'walk' : a.kind === 'thinking' && now < r.letterUntil ? 'letter' : st.pose,
-    face: inBed ? 1 : r.face,
+    face: r.face,
     walking: r.walking,
-    sit: inBed ? 1 : pos.sit,
+    sit: resting ? 1 : pos.sit,
     glasses: !r.walking && st.glasses === true,
-    sleep: inBed,
+    sleep: resting,
     alpha: a.kind === 'leave' ? clamp(1 - (now - r.actAt - 2500) / 2500, 0, 1) : 1,
     age: (now - r.actAt) / 1000,
     back: pos.back,
@@ -226,21 +225,21 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   if (built) blit(g, built.front, built.px);
   else drawFront(g, r, f.sky);
 
-  // The lights go out while the character sleeps.
-  r.dark += ((inBed ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
+  // The lights dim while the character rests.
+  r.dark += ((resting ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
   if (r.dark > 0.01) {
     path(g, [P(-0.4, -0.4, WH + 6), P(N, -0.4, WH + 6), P(N, -0.4), P(N, N), P(-0.4, N), P(-0.4, N, WH + 6)]);
     g.fillStyle = `rgba(12,10,46,${0.6 * r.dark})`;
     g.fill();
   }
 
-  const headX = inBed ? cx + 14 : cx;
-  const headY = inBed ? cy - charTop(k) * sh - 2 : cy - (charTop(k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
-  const lift = inBed ? 13 * sh : 13 * cs;
+  const headX = cx;
+  const headY = cy - (charTop(k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
+  const lift = 13 * cs;
   const sparks = !f.light;
   emitters(
     r.fx,
-    { act: a, walking: r.walking, face: r.face, asleep: inBed, tier: k.lvl, sparks },
+    { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl, sparks },
     dt,
     headX,
     cy - lift,

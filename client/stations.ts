@@ -24,7 +24,7 @@ export type Pose =
 export type Seat = { x: number; y: number; z: number; back: boolean };
 
 // A place in the room in tile units. `face` 1 looks to the right wall, -1 to the left wall.
-// `seat` is the seat a character gets on from there. `wander` walks around the room; `bed` lies down in the bed.
+// `seat` is the seat a character gets on from there. `wander` walks around the room.
 // `side` is a second spot next to it, where a helper stands when the first is held.
 export type Station = {
   x: number;
@@ -35,7 +35,6 @@ export type Station = {
   seat?: Seat;
   glasses?: boolean;
   wander?: boolean;
-  bed?: boolean;
 };
 
 export const CHAIR: Seat = { x: 1.85, y: 5.3, z: 30, back: true };
@@ -46,7 +45,7 @@ const PC: Station = { x: 2.8, y: 5.3, side: [3.8, 4.0], face: -1, pose: 'type', 
 
 const ST: Record<ActivityKind, Station> = {
   arrive: { x: 4.6, y: 6.4, side: [5.8, 5.0], face: 1, pose: 'wave' },
-  idle: { x: 8.62, y: 9.25, side: [9.3, 7.2], face: 1, pose: 'still', bed: true },
+  idle: { x: 6.7, y: 7.15, side: [7.6, 8.5], face: 1, pose: 'still' },
   thinking: { x: 4.6, y: 6.2, side: [5.8, 4.8], face: 1, pose: 'chin' },
   coding: PC,
   reading: { x: 1.75, y: 1.8, side: [3.2, 0.6], face: -1, pose: 'book', glasses: true },
@@ -62,9 +61,6 @@ const ST: Record<ActivityKind, Station> = {
   leave: { x: 6.2, y: 9.6, side: [7.4, 8.2], face: 1, pose: 'wave' },
 };
 
-// The armchair's seat, in tiles; the character sits down where it stands.
-const ARMCHAIR = { x: 7.6, y: 6.75 };
-
 // Variants that act elsewhere or in another pose than their kind. `idle/lounge` waits for the first task and
 // `idle/celebrate` cheers for a finished turn; the client derives both from the time (see `rooms.ts`).
 const VARIANTS: Record<string, Station> = {
@@ -74,7 +70,7 @@ const VARIANTS: Record<string, Station> = {
   'terminal/stop': { ...PC, pose: 'tap' },
   'planning/read': { ...ST.planning, pose: 'look' },
   'asking/plan': { ...ST.planning, pose: 'point' },
-  'idle/lounge': { ...ARMCHAIR, side: [6.2, 8.0], face: -1, pose: 'book', seat: { ...ARMCHAIR, z: 19, back: false } },
+  'idle/lounge': { x: 6.5, y: 7.1, side: [7.6, 8.5], face: -1, pose: 'book' },
   'idle/celebrate': { x: 4.8, y: 6.2, side: [6.1, 4.9], face: 1, pose: 'cheer' },
 };
 
