@@ -59,14 +59,6 @@ const FAR_CLOUDS = layer(8, 0.04, 0.3, 0.45, 0.004, 0.35);
 const MID_CLOUDS = layer(7, 0.08, 0.4, 1, 0.008, 0.55);
 const NEAR_CLOUDS = layer(4, 0.5, 0.25, 1.9, 0.02, 0.3);
 const FLIES = Array.from({ length: 46 }, () => ({ x: bg(), y: 0.35 + bg() * 0.65, p: bg() * TAU, q: bg() * TAU }));
-const MINI = Array.from({ length: 6 }, () => ({
-  x: bg(),
-  y: 0.15 + bg() * 0.35,
-  s: 0.25 + bg() * 0.3,
-  p: bg() * TAU,
-  v: 0.002 + bg() * 0.003,
-  tree: bg() < 0.6,
-}));
 const PUFFS: [number, number, number][] = [
   [0, 0, 34],
   [32, -12, 28],
@@ -94,7 +86,6 @@ function skyGradient(g: CanvasRenderingContext2D, h: number, [c0, c1, c2]: SkyCo
 
 export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: number, sky: Sky, light = false): void {
   const { hour, night } = sky;
-  const c1 = sky.colors[1];
   g.fillStyle = skyGradient(g, h, sky.colors);
   g.fillRect(0, 0, w, h);
 
@@ -121,26 +112,6 @@ export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: nu
 
   drawCloudWord(g, t, w, h, sky, calm.matches);
   drawClouds(g, FAR_CLOUDS, t, w, h, night);
-
-  // Distant small islands drifting across, some with a tree.
-  const rock = rgba(mix(c1, '#3a2c5a', 0.45), 0.55);
-  const tree = rgba(mix(c1, '#2f5a4a', 0.5), 0.55);
-  for (const m of MINI) {
-    const x = (((m.x + t * m.v * 0.1) % 1.3) - 0.15) * w;
-    const y = m.y * h + Math.sin(t * 0.5 + m.p) * 6;
-    const s = m.s;
-    g.fillStyle = rock;
-    g.beginPath();
-    g.ellipse(x, y, 60 * s, 14 * s, 0, 0, TAU);
-    g.moveTo(x - 58 * s, y);
-    g.quadraticCurveTo(x, y + 110 * s, x + 58 * s, y);
-    g.fill();
-    if (!m.tree) continue;
-    g.fillStyle = tree;
-    g.beginPath();
-    g.ellipse(x - 14 * s, y - 16 * s, 16 * s, 20 * s, 0, 0, TAU);
-    g.fill();
-  }
 
   if (!calm.matches) drawSkyEvent(g, t, w, h, sky);
   drawClouds(g, MID_CLOUDS, t, w, h, night);
