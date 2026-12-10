@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentovo</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏡</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="cards"></div>
+
+<header id="hud">
+  <div class="brand">
+    <span class="logo">🏡</span>
+    <div>
+      <h1>Agentovo</h1>
+      <p>rozprávková dedinka tvojich agentov</p>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip" id="chip-agents">🧙 0 agentov</span>
+    <span class="chip warn hidden" id="chip-wait">🔔 0 čaká na teba</span>
+    <span class="chip" id="chip-clock">--:--</span>
+    <button class="chip btn" id="btn-legend" title="Čo agenti robia">📜 Legenda</button>
+    <button class="chip btn" id="btn-demo" title="Ukážka s vymyslenými agentmi">✨ Ukážka</button>
+  </div>
+</header>
+
+<div id="empty" class="hidden">
+  <div class="empty-card">
+    <div class="big">🌙</div>
+    <h2>Dedinka zatiaľ spí</h2>
+    <p>Spusti <code>claude</code> v termináli a na lietajúcom ostrove sa objaví nová kancelária s agentom.</p>
+    <p class="muted" id="conn-state">Pripájam sa k serveru…</p>
+  </div>
+</div>
+
+<div id="legend" class="hidden">
+  <div class="legend-card">
+    <button class="close" id="legend-close">✕</button>
+    <h2>Čo agenti robia</h2>
+    <p class="muted">Každý ostrov je jeden terminál s agentom. Klikni na ostrov a priblížiš si ho.</p>
+    <div class="legend-grid" id="legend-grid"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

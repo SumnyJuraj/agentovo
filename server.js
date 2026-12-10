@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+// Agentovo – malý server bez závislostí.
+// Prijíma udalosti z Claude Code hookov (POST /event), drží stav agentov
+// a posiela ho prehliadaču cez Server-Sent Events (GET /events).
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const PORT = +process.env.AGENTOVO_PORT || 47321;
+const PUB = path.join(__dirname, 'public');
+const sessions = new Map();
+const clients = new Set();
+let lastOpen = 0;
+let lastActivity = Date.now();
+
+const base = (p) => (p ? path.basename(p.replace(/\/+$/, '')) || p : '?');
+const short = (s, n = 70) => {
+  s = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+};
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return short(u, 40); } };
+
+function bashKind(cmd) {
+  const c = String(cmd || '').toLowerCase();
+  if (/\b(pytest|jest|vitest|mocha|go test|cargo test|(npm|pnpm|yarn|bun)( run)? test|unittest|phpunit|rspec|ctest|playwright test)\b/.test(c)) return 'test';
+  if (/(^|&&|;|\|)\s*(git|gh)\s/.test(c)) return 'git';
+  if (/\b(npm|pnpm|yarn|bun) (i|install|add|ci)\b|\bpip3? install\b|\buv (add|sync|pip)\b|\bapt(-get)? install\b|\bcargo add\b|\bpoetry (add|install)\b/.test(c)) return 'install';
+  if (/\b(build|make|tsc|webpack|cargo build|gcc|g\+\+|cmake|docker build|compile)\b/.test(c)) return 'build';
+  if (/^\s*(curl|wget)\b/.test(c)) return 'net';
+  if (/^\s*(ls|cat|find|grep|rg|head|tail|tree|wc|pwd|sed -n|less|stat|du)\b/.test(c)) return 'look';
+  return 'run';
+}
+
+const BASH = {
+  test: ['🧪', 'Spúšťa testy'],
+  git: ['🌿', 'Pracuje s gitom'],
+  install: ['📦', 'Inštaluje balíčky'],
+  build: ['🔨', 'Builduje projekt'],
+  look: ['🗂️', 'Prehrabáva sa v súboroch'],
+  run: ['⚙️', 'Spúšťa príkaz v termináli'],
+};
+
+// Z udalosti nástroja odvodí činnosť: [act, sub, icon, text, detail]
+function classifyTool(name, input = {}) {
+  const file = base(input.file_path || input.notebook_path || input.path || '');
+  switch (name) {
+    case 'Edit': case 'MultiEdit': return ['coding', 'edit', '✏️', 'Upravuje kód', file];
+    case 'Write': return ['coding', 'write', '📝', 'Píše nový súbor', file];
+    case 'NotebookEdit': return ['coding', 'notebook', '📓', 'Upravuje notebook', file];
+    case 'Read': return ['reading', '', '📖', 'Číta súbor', file];
+    case 'LSP': return ['reading', 'lsp', '🧭', 'Skúma kód cez LSP', input.operation || file];
+    case 'Grep': return ['searching', 'grep', '🔎', 'Hľadá v kóde', input.pattern];
+    case 'Glob': return ['searching', 'glob', '🔎', 'Hľadá súbory', input.pattern];
+    case 'ToolSearch': return ['searching', 'tools', '🧰', 'Hľadá vhodný nástroj', input.query];
+    case 'WebSearch': return ['research', 'search', '🔭', 'Robí research na webe', input.query];
+    case 'WebFetch': return ['research', 'fetch', '🌐', 'Číta webovú stránku', host(input.url)];
+    case 'Bash': {
+      const k = bashKind(input.command);
+      if (k === 'net') return ['research', 'net', '🌐', 'Sťahuje z internetu', input.description || input.command];
+      return ['bash', k, BASH[k][0], BASH[k][1], input.description || input.command];
+    }
+    case 'BashOutput': case 'Monitor': return ['bash', 'run', '📟', 'Sleduje beh príkazu', ''];
+    case 'KillShell': case 'TaskStop': return ['bash', 'run', '🛑', 'Zastavuje proces', ''];
+    case 'Task': case 'Agent': return ['summon', '', '🧚', 'Posiela pomocníka (subagent)', input.description || input.subagent_type];
+    case 'TodoWrite': return ['planning', 'todo', '📋', 'Plánuje úlohy', ''];
+    case 'TaskCreate': case 'TaskUpdate': case 'TaskList': case 'TaskGet':
+      return ['planning', 'task', '📋', 'Spravuje zoznam úloh', input.subject || input.title || ''];
+    case 'EnterPlanMode': return ['planning', 'plan', '📐', 'Kreslí plán', ''];
+    case 'ExitPlanMode': return ['asking', 'plan', '📐', 'Ukazuje ti plán na schválenie', ''];
+    case 'AskUserQuestion': return ['asking', 'question', '❓', 'Pýta sa ťa otázku', (input.questions?.[0]?.question) || ''];
+    case 'Skill': return ['magic', 'skill', '✨', 'Používa schopnosť (skill)', input.skill || input.command];
+    case 'SendMessage': return ['magic', 'mail', '🕊️', 'Posiela správu inému agentovi', input.to || ''];
+    case 'EnterWorktree': case 'ExitWorktree': return ['bash', 'git', '🌿', 'Prepína worktree', ''];
+    default:
+      if (name.startsWith('mcp__')) {
+        const [, server, tool] = name.split('__');
+        return ['magic', 'mcp', '🔮', 'Kúzli cez MCP: ' + server.replace(/^claude_ai_|^plugin_/, ''), tool];
+      }
+      return ['bash', 'run', '🛠️', 'Používa nástroj ' + name, ''];
+  }
+}
+
+// claude-opus-5-5 → { family: 'opus', label: 'Opus 5.5' }; claude-3-5-sonnet-… → Sonnet 3.5
+function parseModel(id) {
+  const m = String(id).toLowerCase();
+  const fam = (m.match(/fable|mythos|opus|sonnet|haiku/) || [])[0];
+  if (!fam) return { id, family: '', label: id.replace(/^claude-/, '') };
+  const v = m.match(new RegExp(fam + '-(\\d{1,2})(?!\\d)(?:-(\\d{1,2})(?!\\d))?'));
+  let ver = v ? v[1] + (v[2] ? '.' + v[2] : '') : '';
+  if (!ver) { const o = m.match(/claude-(\d)-(\d)-/); if (o) ver = o[1] + '.' + o[2]; }
+  return { id, family: fam, label: fam[0].toUpperCase() + fam.slice(1) + (ver ? ' ' + ver : '') };
+}
+
+function newSession(key, ev, now) {
+  return {
+    key, sessionId: ev.session_id, pid: ev.claude_pid || null, cwd: ev.cwd || '', project: base(ev.cwd),
+    startedAt: now, lastAt: now, seq: 0,
+    act: 'arrive', sub: '', icon: '👋', text: 'Prichádza do kancelárie', detail: '', phase: 'pre',
+    todos: [], subagents: 0, helper: '', err: 0, ending: false, endAt: 0,
+    counts: { tools: 0, edits: 0, reads: 0, searches: 0, web: 0, bash: 0, agents: 0, prompts: 0 },
+    files: 0, history: [], model: null, effort: '',
+  };
+}
+const fileSets = new Map();
+
+function setAct(s, act, sub, icon, text, detail, now) {
+  Object.assign(s, { act, sub, icon, text, detail: short(detail, 90), phase: 'pre', lastAt: now });
+  s.history.unshift({ t: now, icon, text: detail ? `${text}: ${short(detail, 48)}` : text });
+  if (s.history.length > 8) s.history.length = 8;
+}
+
+function handle(ev) {
+  const now = Date.now();
+  lastActivity = now;
+  const key = ev.claude_pid ? 'pid:' + ev.claude_pid : 'sid:' + ev.session_id;
+  let s = sessions.get(key);
+  const e = ev.hook_event_name;
+  if (!s) {
+    if (e === 'SessionEnd') return;
+    s = newSession(key, ev, now);
+    sessions.set(key, s);
+    fileSets.set(key, new Set());
+  }
+  s.seq++;
+  if (ev.session_id) s.sessionId = ev.session_id;
+  if (ev.cwd) { s.cwd = ev.cwd; s.project = base(ev.cwd); }
+  if (ev.model_id && (!s.model || s.model.id !== ev.model_id)) s.model = parseModel(ev.model_id);
+  if (ev.effort_level) s.effort = ev.effort_level;
+  if (s.ending && e !== 'SessionEnd') { s.ending = false; s.endAt = 0; }
+
+  // Udalosti zo subagenta patria malej víle, nie hlavnému agentovi.
+  if (ev.agent_id && (e === 'PreToolUse' || e === 'PostToolUse')) {
+    if (e === 'PreToolUse') {
+      const [, , icon, text, detail] = classifyTool(ev.tool_name || '', ev.tool_input || {});
+      s.helper = `${icon} ${text}${detail ? ': ' + short(detail, 30) : ''}`;
+      s.counts.tools++;
+    }
+    return;
+  }
+
+  switch (e) {
+    case 'SessionStart':
+      if (ev.source === 'compact') break;
+      setAct(s, 'arrive', ev.source || '', '👋',
+        ev.source === 'resume' ? 'Vrátil sa k rozrobenej práci' : ev.source === 'clear' ? 'Začína s čistým stolom' : 'Prichádza do kancelárie', '', now);
+      break;
+    case 'UserPromptSubmit':
+      s.counts.prompts++;
+      setAct(s, 'thinking', 'prompt', '💌', 'Dostal od teba úlohu', ev.prompt, now);
+      break;
+    case 'PreToolUse': {
+      const name = ev.tool_name || '';
+      const input = ev.tool_input || {};
+      const [act, sub, icon, text, detail] = classifyTool(name, input);
+      setAct(s, act, sub, icon, text, detail, now);
+      s.counts.tools++;
+      const c = s.counts;
+      if (act === 'coding') c.edits++;
+      else if (act === 'reading') c.reads++;
+      else if (act === 'searching') c.searches++;
+      else if (act === 'research') c.web++;
+      else if (act === 'bash') c.bash++;
+      if (act === 'summon') { c.agents++; s.subagents++; }
+      if (name === 'TodoWrite' && Array.isArray(input.todos)) {
+        s.todos = input.todos.slice(0, 7).map((t) => ({ text: short(t.content || t.activeForm, 40), status: t.status }));
+      }
+      const fp = input.file_path || input.notebook_path;
+      if (fp && (act === 'coding' || act === 'reading')) {
+        const set = fileSets.get(key);
+        if (set.size < 5000) set.add(fp);
+        s.files = set.size;
+      }
+      break;
+    }
+    case 'PostToolUse':
+    case 'PostToolUseFailure': {
+      s.phase = 'post';
+      s.lastAt = now;
+      if (ev.tool_name === 'Task' || ev.tool_name === 'Agent') {
+        s.subagents = Math.max(0, s.subagents - 1);
+        if (!s.subagents) s.helper = '';
+      }
+      const r = ev.tool_response;
+      if (e === 'PostToolUseFailure' || (r && typeof r === 'object' && (r.is_error === true || r.interrupted === true))) s.err = now;
+      break;
+    }
+    case 'Notification': {
+      const msg = String(ev.message || '');
+      const type = ev.notification_type || '';
+      if (type === 'permission_prompt' || /permission/i.test(msg)) setAct(s, 'asking', 'permission', '🔔', 'Žiada ťa o povolenie', msg, now);
+      else if (type === 'idle_prompt' || /waiting for your input/i.test(msg)) { if (s.act !== 'idle') setAct(s, 'idle', 'waiting', '☕', 'Čaká na teba pri čaji', '', now); }
+      else setAct(s, 'asking', 'notify', '🔔', 'Volá ťa', msg, now);
+      break;
+    }
+    case 'Stop':
+      s.subagents = 0; s.helper = '';
+      setAct(s, 'idle', 'done', '☕', 'Hotovo – oddychuje', '', now);
+      break;
+    case 'SubagentStop':
+      break;
+    case 'PreCompact':
+      setAct(s, 'compact', ev.trigger || '', '🧹', 'Upratuje si pamäť (kompaktovanie)', '', now);
+      break;
+    case 'SessionEnd':
+      if (ev.reason === 'clear') break; // ten istý terminál pokračuje novou session
+      s.ending = true; s.endAt = now;
+      setAct(s, 'leave', '', '🌙', 'Odchádza domov', '', now);
+      break;
+  }
+}
+
+// Verzia klienta: keď sa zmenia súbory v public/, otvorené okná sa samy obnovia.
+function buildId() {
+  try { return fs.readdirSync(PUB).map((f) => fs.statSync(path.join(PUB, f)).mtimeMs).join('-'); } catch { return ''; }
+}
+function snapshot() {
+  return JSON.stringify({ now: Date.now(), build: buildId(), sessions: [...sessions.values()] });
+}
+let pending = null;
+function broadcast() {
+  if (pending) return;
+  pending = setTimeout(() => {
+    pending = null;
+    const data = `data: ${snapshot()}\n\n`;
+    for (const res of clients) res.write(data);
+  }, 60);
+}
+
+// Upratovanie: ukončené terminály, mŕtve procesy, dlho tiché session bez PID.
+setInterval(() => {
+  const now = Date.now();
+  let changed = false;
+  for (const [k, s] of sessions) {
+    if (!s.ending && s.pid) {
+      try { process.kill(s.pid, 0); } catch (err) {
+        if (err.code === 'ESRCH') {
+          s.ending = true; s.endAt = now; setAct(s, 'leave', '', '🌙', 'Odchádza domov', '', now); changed = true;
+        }
+      }
+    }
+    if (!s.ending && !s.pid && now - s.lastAt > 3 * 3600e3) { s.ending = true; s.endAt = now; changed = true; }
+    if (s.ending && now - s.endAt > 7000) { sessions.delete(k); fileSets.delete(k); changed = true; }
+  }
+  if (changed) broadcast();
+  for (const res of clients) res.write(': ping\n\n');
+  // Server sa sám vypne, keď hodinu nikto nepracuje ani sa nepozerá.
+  if (!sessions.size && !clients.size && now - lastActivity > 3600e3) process.exit(0);
+}, 4000);
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (req.method === 'POST' && url.pathname === '/event') {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 2e6) req.destroy(); });
+    req.on('end', () => {
+      try { handle(JSON.parse(body)); broadcast(); res.end('ok'); }
+      catch (err) { res.statusCode = 400; res.end(String(err)); }
+    });
+    return;
+  }
+  if (url.pathname === '/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+    res.write(`retry: 2000\ndata: ${snapshot()}\n\n`);
+    clients.add(res);
+    lastActivity = Date.now();
+    req.on('close', () => clients.delete(res));
+    return;
+  }
+  if (url.pathname === '/should-open') {
+    const now = Date.now();
+    const open = clients.size === 0 && now - lastOpen > 30000;
+    if (open) lastOpen = now;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ open }));
+    return;
+  }
+  if (url.pathname === '/state') { res.setHeader('Content-Type', 'application/json'); res.end(snapshot()); return; }
+  if (url.pathname === '/health') { res.end(JSON.stringify({ app: 'agentovo', sessions: sessions.size, clients: clients.size })); return; }
+
+  const rel = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
+  const file = path.normalize(path.join(PUB, rel));
+  if (!file.startsWith(PUB + path.sep)) { res.statusCode = 403; res.end(); return; }
+  fs.readFile(file, (err, buf) => {
+    if (err) { res.statusCode = 404; res.end('404'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(buf);
+  });
+});
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') process.exit(0); // už beží iná inštancia
+  throw err;
+});
+server.listen(PORT, '127.0.0.1', () => console.log(`Agentovo beží na http://127.0.0.1:${PORT}`));
