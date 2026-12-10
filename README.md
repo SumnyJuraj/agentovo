@@ -82,12 +82,13 @@ The card under each island shows the current activity, its detail (file, query o
 
 ## Controls
 
-- **Click an island** to zoom in. Click again or press `Esc` to zoom back out.
+- **Click an island** and the camera glides in: the other islands fly off-screen and the room fills the window, so you can see every detail. The sign docks at the top and the card at the bottom. Click anywhere, press `Esc` or use **⤺ Back to the village** to zoom back out.
 - **📜 Legend** explains every activity.
 - **✨ Demo** runs made-up agents, so you can see the village without any real work going on.
 - URL parameters:
   - `?demo=2`: number of demo agents
   - `?model=opus`, `?effort=high`, `?act=bash&sub=test`, `?kids=3`: force a model, effort, activity or number of subagents in the demo
+  - `?focus=0`: start zoomed in on the first island
   - `?hour=21`: force the hour of day
   - `?warm=5`: pre-simulate 5 seconds (for screenshots)
 - The open window reloads itself whenever the app files change.

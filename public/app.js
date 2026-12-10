@@ -1344,7 +1344,8 @@ const fmtTime = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit'
 
 function updateCards(lay, now) {
   const keep = new Set();
-  for (const { r, s, x, y } of lay) {
+  for (const L of lay) {
+    const { r, s, x, y } = L;
     keep.add(r.key);
     let el = cardEls.get(r.key);
     if (!el) {
@@ -1354,10 +1355,18 @@ function updateCards(lay, now) {
       cardsEl.append(el.sign, el.card); cardEls.set(r.key, el);
     }
     const d = r.data, bob = Math.sin(performance.now() / 1000 * 0.6 + r.phase) * 4 * s;
-    const alpha = roomAlpha(r, now);
-    el.sign.style.transform = `translate(${x - 150}px, ${y + (-WH - 62) * s + bob}px) scale(${s})`;
-    el.card.style.transform = `translate(${x - 150}px, ${y + CARD_Y * s + bob}px) scale(${s})`;
+    const alpha = roomAlpha(r, now) * (L.fade ?? 1);
+    let sx = x, sy = y + (-WH - 62) * s + bob, ss = s, kx = x, ky = y + CARD_Y * s + bob, ks = s;
+    const dk = L.dock || 0;
+    if (dk) { // zoomed in: the sign docks at the top, the card at the bottom
+      const cs = Math.min(1.15, (W - 24) / 300), ch = (el.card.offsetHeight || 150) * cs;
+      sx = lerp(sx, W / 2, dk); sy = lerp(sy, 64, dk); ss = lerp(ss, 1.15, dk);
+      kx = lerp(kx, W / 2, dk); ky = lerp(ky, H - ch - 14, dk); ks = lerp(ks, cs, dk);
+    }
+    el.sign.style.transform = `translate(${sx - 150}px, ${sy}px) scale(${ss})`;
+    el.card.style.transform = `translate(${kx - 150}px, ${ky}px) scale(${ks})`;
     el.sign.style.opacity = el.card.style.opacity = alpha;
+    el.card.style.pointerEvents = alpha < 0.2 ? 'none' : '';
     const va = r.vact;
     let icon = d.icon, text = d.text, detail = d.detail;
     if (va === 'thinking' && d.act !== 'thinking') { icon = '💭'; text = 'Thinking about what to do next'; detail = `last: ${d.text}${d.detail ? ' · ' + d.detail : ''}`; }
@@ -1370,7 +1379,7 @@ function updateCards(lay, now) {
       d.model ? `${['', '🌱', '🧡', '🕶️', '🔥'][tierOf(d.model).lvl]} ${d.model.label}` : '', d.effort ? `🧠 reasoning: ${d.effort}` : '', `⏱ ${fmtDur(Date.now() - d.startedAt)}`, `🔧 ${d.counts.tools} tools`, d.files ? `📄 ${d.files} files` : '',
       d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '', r.kids.size ? `🐣 ${r.kids.size} ${r.kids.size === 1 ? 'little Claude' : 'little Claudes'}` : '',
     ].filter(Boolean);
-    const showLog = s > 0.62;
+    const showLog = s > 0.62 || (L.dock || 0) > 0.5;
     const html = `<div class="act"><span class="ic">${esc(icon)}</span><span>${esc(text)}</span></div>`
       + `<div class="detail">${esc(detail)}</div>`
       + ((d.kids || []).length ? `<div class="helper">🐣 ${esc(d.kids.slice(0, 2).map((k) => `${k.icon} ${k.text}${k.detail ? ': ' + k.detail : ''}`).join(' · '))}</div>` : '')
@@ -1393,8 +1402,27 @@ function roomAlpha(r, now) {
 }
 
 function toggleFocus(key) { focusKey = focusKey === key ? null : key; }
+
+// Camera: smooth zoom from the overview into one room (and back).
+// The whole world is scaled around the focused island, so neighbours fly off-screen.
+let zoomP = 0, camKey = null;
+const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+const ROOM_BOX = { w: 390, h: 315, cy: 22 };                          // the room (walls + floor) in local px
+function camera(lay, dt) {
+  zoomP = clamp(zoomP + (focusKey ? 1 : -1) * dt / 0.85, 0, 1);
+  if (focusKey) camKey = focusKey; else if (!zoomP) camKey = null;
+  const F = camKey && lay.find((L) => L.r.key === camKey);
+  if (!F || !zoomP) return { e: 0, m: 1, ax: 0, ay: 0, bx: 0, by: 0, key: null };
+  const e = easeIO(zoomP);
+  const top = 118, bottom = Math.min(230, H * 0.27);
+  const Z = Math.min((W - 40) / ROOM_BOX.w, (H - top - bottom) / ROOM_BOX.h, 3.4);
+  const bx = F.x, by = F.y + ROOM_BOX.cy * F.s;
+  return { e, m: Math.pow(Z / F.s, e), ax: lerp(bx, W / 2, e), ay: lerp(by, top + (H - top - bottom) / 2, e), bx, by, key: camKey };
+}
+const camPt = (c, x, y) => [c.ax + c.m * (x - c.bx), c.ay + c.m * (y - c.by)];
 let lastLayout = [];
 cv.addEventListener('click', (e) => {
+  if (focusKey) { focusKey = null; return; }                           // zoomed in: any click zooms back out
   for (const L of lastLayout) {
     const [x, y, w, h] = L.cell;
     if (e.clientX >= x && e.clientX <= x + w && e.clientY >= y && e.clientY <= y + h) { toggleFocus(L.r.key); return; }
@@ -1406,6 +1434,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { focusKey = null; 
 const $ = (id) => document.getElementById(id);
 $('btn-legend').onclick = () => $('legend').classList.toggle('hidden');
 $('legend-close').onclick = () => $('legend').classList.add('hidden');
+$('zoom-hint').onclick = () => { focusKey = null; };
 $('legend').onclick = (e) => { if (e.target.id === 'legend') $('legend').classList.add('hidden'); };
 $('btn-demo').onclick = () => { demo = !demo; if (demo) startDemo(); $('btn-demo').classList.toggle('on', demo); $('btn-demo').textContent = demo ? '✨ Demo on' : '✨ Demo'; };
 $('legend-grid').innerHTML = Object.values(ACT_INFO).map(([ic, title, tools]) => `<div><span class="ic">${ic}</span><span><b>${title}</b><small>${tools}</small></span></div>`).join('')
@@ -1461,25 +1490,34 @@ function step(nowMs) {
   drawSky(t);
 
   let list = [...rooms.values()].sort((a, b) => (a.data.startedAt || 0) - (b.data.startedAt || 0) || (a.key < b.key ? -1 : 1));
-  if (focusKey) list = list.filter((r) => r.key === focusKey);
+  if (params.has('focus') && !step.focused && list.length) { step.focused = true; focusKey = list[clamp(+params.get('focus') || 0, 0, list.length - 1)].key; } // ?focus=N – for screenshots
   const lay = layout(list);
   lastLayout = lay;
-  for (const L of lay) {
+  const cam = camera(lay, dt);
+  // the focused room is drawn last so it stays on top while zooming
+  const order = cam.key ? [...lay.filter((L) => L.r.key !== cam.key), ...lay.filter((L) => L.r.key === cam.key)] : lay;
+  for (const L of order) {
     const r = L.r;
     updateRoom(r, t, dt, nowMs);
-    const alpha = roomAlpha(r, nowMs);
+    const fade = cam.key && r.key !== cam.key ? 1 - cam.e : 1;
+    if (fade <= 0.01) continue;
+    const alpha = roomAlpha(r, nowMs) * fade;
     const rise = (1 - ease(clamp((nowMs - r.born) / 900, 0, 1))) * 60;
     const bob = Math.sin(t * 0.6 + r.phase) * 4;
     ctx.save();
     ctx.globalAlpha = alpha;
+    if (cam.e) { ctx.translate(cam.ax, cam.ay); ctx.scale(cam.m, cam.m); ctx.translate(-cam.bx, -cam.by); }
     ctx.translate(L.x, L.y + (bob + rise) * L.s);
     ctx.scale(L.s, L.s);
     try { drawRoom(r, t, dt, nowMs); } catch (err) { reportError(err); }
     ctx.restore();
   }
-  for (const [k, r] of rooms) if (!lay.find((L) => L.r === r)) { /* hidden while focused */ updateRoom(r, t, dt, nowMs); }
-  updateCards(lay, nowMs);
-  if (focusKey) for (const [k, el] of cardEls) if (k !== focusKey) { el.sign.style.opacity = el.card.style.opacity = 0; }
+  updateCards(lay.map((L) => {
+    if (!cam.e) return L;
+    const [x, y] = camPt(cam, L.x, L.y);
+    return { ...L, x, y, s: L.s * cam.m, fade: L.r.key === cam.key ? 1 : 1 - cam.e, dock: L.r.key === cam.key ? cam.e : 0 };
+  }), nowMs);
+  const hint = $('zoom-hint'); hint.style.opacity = cam.e; hint.style.pointerEvents = cam.e > 0.5 ? 'auto' : 'none';
   if (nowMs - hudAt > 500) { hudAt = nowMs; updateHud(nowMs); }
   if (lastErr && params.has('debug')) { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#fff'; ctx.font = '14px monospace'; ctx.textAlign = 'left'; String(lastErr.stack || lastErr).split('\n').slice(0, 6).forEach((l, i) => ctx.fillText(l, 20, H - 120 + i * 18)); }
 }

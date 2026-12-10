@@ -94,3 +94,6 @@ code { font-family: var(--mono); background: rgba(160,110,160,.15); padding: 1px
 .sign em.e3 { background: #ffc79a; }
 .sign em.e4 { background: #ff9aa5; }
 .sign em.e5 { background: linear-gradient(90deg, #c77dff, #ff7ad9); color: #fff; box-shadow: 0 0 8px #c77dff; }
+
+#zoom-hint { position: fixed; left: 50%; top: 112px; transform: translateX(-50%); z-index: 4; transition: none; }
+#zoom-hint small { opacity: .65; font-weight: 400; margin-left: 4px; }
