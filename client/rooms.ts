@@ -54,6 +54,7 @@ export type Room = Walker & {
   flyer: { kind: FlyerKind; at: number } | null;
   // How far the lights are out, 0 to 1, while the character sleeps.
   dark: number;
+  // When the island appeared on screen (client ms); it rises and fades in from then.
   born: number;
   gone: number;
   layers: Map<string, Layers>;

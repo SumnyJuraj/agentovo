@@ -1,6 +1,8 @@
+import { drawCloudWord } from './cloud-word.ts';
 import { mix, rgba } from './color.ts';
 import { glow } from './glow.ts';
 import { rng, TAU } from './math.ts';
+import { drawSkyEvent } from './sky-events.ts';
 
 export type SkyColors = [string, string, string];
 
@@ -41,14 +43,30 @@ export function skyAt(hour: number): Sky {
 
 const bg = rng(7);
 const STARS = Array.from({ length: 170 }, () => ({ x: bg(), y: bg() * 0.75, r: 0.4 + bg() * 1.3, p: bg() * TAU }));
-const CLOUDS = Array.from({ length: 7 }, () => ({
-  x: bg(),
-  y: 0.08 + bg() * 0.4,
-  s: 0.6 + bg() * 0.9,
-  v: 0.004 + bg() * 0.006,
-}));
+// Cloud layers from far to near: smaller, fainter and slower the farther they are.
+type Cloud = { x: number; y: number; s: number; v: number };
+type CloudLayer = { clouds: Cloud[]; alpha: number };
+const layer = (n: number, top: number, span: number, size: number, speed: number, alpha: number): CloudLayer => ({
+  clouds: Array.from({ length: n }, () => ({
+    x: bg(),
+    y: top + bg() * span,
+    s: size * (0.6 + bg() * 0.9),
+    v: speed * (0.7 + bg() * 0.6),
+  })),
+  alpha,
+});
+const FAR_CLOUDS = layer(8, 0.04, 0.3, 0.45, 0.004, 0.35);
+const MID_CLOUDS = layer(7, 0.08, 0.4, 1, 0.008, 0.55);
+const NEAR_CLOUDS = layer(4, 0.5, 0.25, 1.9, 0.02, 0.3);
 const FLIES = Array.from({ length: 46 }, () => ({ x: bg(), y: 0.35 + bg() * 0.65, p: bg() * TAU, q: bg() * TAU }));
-const MINI = Array.from({ length: 5 }, () => ({ x: bg(), y: 0.15 + bg() * 0.35, s: 0.25 + bg() * 0.3, p: bg() * TAU }));
+const MINI = Array.from({ length: 6 }, () => ({
+  x: bg(),
+  y: 0.15 + bg() * 0.35,
+  s: 0.25 + bg() * 0.3,
+  p: bg() * TAU,
+  v: 0.002 + bg() * 0.003,
+  tree: bg() < 0.6,
+}));
 const PUFFS: [number, number, number][] = [
   [0, 0, 34],
   [32, -12, 28],
@@ -56,6 +74,9 @@ const PUFFS: [number, number, number][] = [
   [-30, 6, 24],
   [86, 10, 20],
 ];
+
+// With reduced motion the sky holds no events and the cloud word stays whole.
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 let gradKey = '';
 let grad: CanvasGradient | null = null;
@@ -109,34 +130,32 @@ export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: nu
     g.fill();
   }
 
-  // Distant small islands.
-  g.fillStyle = rgba(mix(c1, '#3a2c5a', 0.45), 0.55);
+  drawCloudWord(g, t, w, h, sky, calm.matches);
+  drawClouds(g, FAR_CLOUDS, t, w, h, night);
+
+  // Distant small islands drifting across, some with a tree.
+  const rock = rgba(mix(c1, '#3a2c5a', 0.45), 0.55);
+  const tree = rgba(mix(c1, '#2f5a4a', 0.5), 0.55);
   for (const m of MINI) {
-    const x = m.x * w;
+    const x = (((m.x + t * m.v * 0.1) % 1.3) - 0.15) * w;
     const y = m.y * h + Math.sin(t * 0.5 + m.p) * 6;
     const s = m.s;
+    g.fillStyle = rock;
     g.beginPath();
     g.ellipse(x, y, 60 * s, 14 * s, 0, 0, TAU);
-    g.fill();
-    g.beginPath();
     g.moveTo(x - 58 * s, y);
     g.quadraticCurveTo(x, y + 110 * s, x + 58 * s, y);
     g.fill();
+    if (!m.tree) continue;
+    g.fillStyle = tree;
     g.beginPath();
     g.ellipse(x - 14 * s, y - 16 * s, 16 * s, 20 * s, 0, 0, TAU);
     g.fill();
   }
 
-  g.fillStyle = rgba(mix('#ffffff', '#8c7fb8', night * 0.7), 0.55 - night * 0.25);
-  for (const c of CLOUDS) {
-    const x = (((c.x + t * c.v * 0.1) % 1.3) - 0.15) * w;
-    const y = c.y * h;
-    for (const [dx, dy, r] of PUFFS) {
-      g.beginPath();
-      g.arc(x + dx * c.s, y + dy * c.s, r * c.s, 0, TAU);
-      g.fill();
-    }
-  }
+  if (!calm.matches) drawSkyEvent(g, t, w, h, sky);
+  drawClouds(g, MID_CLOUDS, t, w, h, night);
+  drawClouds(g, NEAR_CLOUDS, t, w, h, night);
 
   const hills: [number, number, string, number][] = [
     [0.78, 0.07, mix('#a9c7e8', '#3b3470', night), 0.9],
@@ -165,4 +184,18 @@ export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: nu
     g.fillRect(x - 1, y - 1, 2, 2);
   }
   g.globalCompositeOperation = 'source-over';
+}
+
+function drawClouds(g: CanvasRenderingContext2D, layer: CloudLayer, t: number, w: number, h: number, night: number) {
+  g.fillStyle = rgba(mix('#ffffff', '#8c7fb8', night * 0.7), layer.alpha * (1 - night * 0.45));
+  g.beginPath();
+  for (const c of layer.clouds) {
+    const x = (((c.x + t * c.v * 0.1) % 1.3) - 0.15) * w;
+    const y = c.y * h;
+    for (const [dx, dy, r] of PUFFS) {
+      g.moveTo(x + dx * c.s + r * c.s, y + dy * c.s);
+      g.arc(x + dx * c.s, y + dy * c.s, r * c.s, 0, TAU);
+    }
+  }
+  g.fill();
 }
