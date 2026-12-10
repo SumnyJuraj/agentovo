@@ -1655,6 +1655,18 @@ function timelineHtml(tl, full) {
     + `<div class="tl-bar" style="background:linear-gradient(90deg,${stops.join(',')})">${errs}</div><div class="tl-shares">${shares}</div></div>`;
 }
 
+// Card offsets: one for the village view, one for the zoomed-in view, saved in localStorage
+let drag = null;
+const cardOff = (() => { try { return JSON.parse(localStorage.getItem('agentovo.cards') || '{}'); } catch { return {}; } })();
+const saveCardOff = () => { try { localStorage.setItem('agentovo.cards', JSON.stringify(cardOff)); } catch {} };
+const lastDock = new Map();
+const cardMode = (key) => ((lastDock.get(key) || 0) > 0.5 ? 'dock' : 'ov');
+function offOf(key, mode, peek) {
+  const c = cardOff[key] || (peek ? null : (cardOff[key] = {}));
+  if (!c) return { x: 0, y: 0 };
+  return c[mode] || (peek ? { x: 0, y: 0 } : (c[mode] = { x: 0, y: 0 }));
+}
+
 const cardsEl = document.getElementById('cards');
 const cardEls = new Map();
 const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1670,7 +1682,26 @@ function updateCards(lay, now) {
     if (!el) {
       el = { sign: document.createElement('div'), card: document.createElement('div'), html: '' };
       el.sign.className = 'sign'; el.card.className = 'card';
-      el.card.onclick = () => toggleFocus(r.key);
+      el.card.onpointerdown = (e) => {
+        if (e.button) return;
+        if (e.target.closest('.reset')) { delete cardOff[r.key]; saveCardOff(); return; }
+        const mode = cardMode(r.key), o = offOf(r.key, mode);
+        drag = { key: r.key, mode, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y, moved: false };
+        el.card.setPointerCapture(e.pointerId);
+      };
+      el.card.onpointermove = (e) => {
+        if (!drag || drag.key !== r.key) return;
+        const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+        if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+        drag.moved = true; el.card.classList.add('dragging');
+        const o = offOf(r.key, drag.mode); o.x = drag.ox + dx; o.y = drag.oy + dy;
+      };
+      el.card.onpointerup = () => {
+        if (!drag || drag.key !== r.key) return;
+        el.card.classList.remove('dragging');
+        if (drag.moved) saveCardOff(); else toggleFocus(r.key);       // a plain click still zooms in / out
+        drag = null;
+      };
       cardsEl.append(el.sign, el.card); cardEls.set(r.key, el);
     }
     const d = r.data, bob = Math.sin(performance.now() / 1000 * 0.6 + r.phase) * 4 * s;
@@ -1683,6 +1714,10 @@ function updateCards(lay, now) {
       kx = lerp(kx, W / 2, dk); ky = lerp(ky, H - ch - 14, dk); ks = lerp(ks, cs, dk);
     }
     el.sign.style.transform = `translate(${sx - 150}px, ${sy}px) scale(${ss})`;
+    const ov = offOf(r.key, 'ov', true), dc = offOf(r.key, 'dock', true);
+    kx += lerp(ov.x, dc.x, dk); ky += lerp(ov.y, dc.y, dk);
+    lastDock.set(r.key, dk);
+    el.card.classList.toggle('moved', !!(ov.x || ov.y || dc.x || dc.y));
     el.card.style.transform = `translate(${kx - 150}px, ${ky}px) scale(${ks})`;
     el.sign.style.opacity = el.card.style.opacity = alpha;
     el.card.style.pointerEvents = alpha < 0.2 ? 'none' : '';
@@ -1699,7 +1734,7 @@ function updateCards(lay, now) {
       d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '', r.kids.size ? `🐣 ${r.kids.size} ${r.kids.size === 1 ? 'little Claude' : 'little Claudes'}` : '',
     ].filter(Boolean);
     const showLog = s > 0.62 || (L.dock || 0) > 0.5;
-    const html = `<div class="act"><span class="ic">${esc(icon)}</span><span>${esc(text)}</span></div>`
+    const html = `<button class="reset" title="Put the card back">↺</button><div class="act"><span class="ic">${esc(icon)}</span><span>${esc(text)}</span></div>`
       + `<div class="detail">${esc(detail)}</div>`
       + ((d.kids || []).length ? `<div class="helper">🐣 ${esc(d.kids.slice(0, 2).map((k) => `${k.icon} ${k.text}${k.detail ? ': ' + k.detail : ''}`).join(' · '))}</div>` : '')
       + `<div class="meta">${meta.map((m) => `<b>${esc(m)}</b>`).join('')}</div>`
@@ -1762,17 +1797,28 @@ function drawBridges(lay, cam, t, now) {
 let zoomP = 0, camKey = null;
 const easeIO = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const ROOM_BOX = { w: 452, h: 350, cy: 36 };                          // the room (walls + floor) in local px
+let zoomMul = 1.7;                                                    // how far in we go (mouse wheel changes it)
 function camera(lay, dt) {
-  zoomP = clamp(zoomP + (focusKey ? 1 : -1) * dt / 0.85, 0, 1);
+  zoomP = clamp(zoomP + (focusKey ? 1 : -1) * dt / 0.9, 0, 1);
   if (focusKey) camKey = focusKey; else if (!zoomP) camKey = null;
   const F = camKey && lay.find((L) => L.r.key === camKey);
   if (!F || !zoomP) return { e: 0, m: 1, ax: 0, ay: 0, bx: 0, by: 0, key: null };
-  const e = easeIO(zoomP);
-  const top = 118, bottom = Math.min(230, H * 0.27);
-  const Z = Math.min((W - 40) / ROOM_BOX.w, (H - top - bottom) / ROOM_BOX.h, 3.4);
-  const bx = F.x, by = F.y + ROOM_BOX.cy * F.s;
+  const e = easeIO(zoomP), r = F.r;
+  const top = 100, bottom = 20;
+  const Z = Math.min((W - 40) / ROOM_BOX.w, (H - top - bottom) / ROOM_BOX.h) * zoomMul;
+  // the camera looks at Claude (a bit towards the room's centre) and glides after it
+  const [cxL, cyL] = P(r.x, r.y, 26), k = clamp((zoomMul - 1) / 1.2, 0, 1);
+  const fx = clamp(lerp(0, cxL, 0.75 * k), -150, 150), fy = clamp(lerp(ROOM_BOX.cy, cyL, 0.75 * k), -60, 150);
+  if (r.camF == null || zoomP < 0.05) r.camF = [fx, fy];
+  r.camF[0] += (fx - r.camF[0]) * Math.min(1, dt * 2.5); r.camF[1] += (fy - r.camF[1]) * Math.min(1, dt * 2.5);
+  const bx = F.x + r.camF[0] * F.s, by = F.y + r.camF[1] * F.s;
   return { e, m: Math.pow(Z / F.s, e), ax: lerp(bx, W / 2, e), ay: lerp(by, top + (H - top - bottom) / 2, e), bx, by, key: camKey };
 }
+cv.addEventListener('wheel', (e) => {
+  if (!focusKey) return;
+  e.preventDefault();
+  zoomMul = clamp(zoomMul * Math.exp(-e.deltaY * 0.0015), 0.9, 3.2);
+}, { passive: false });
 const camPt = (c, x, y) => [c.ax + c.m * (x - c.bx), c.ay + c.m * (y - c.by)];
 let lastLayout = [];
 cv.addEventListener('click', (e) => {

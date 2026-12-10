@@ -97,7 +97,8 @@ The card under each island shows the current activity, its detail (file, query o
 
 ## Controls
 
-- **Click an island** and the camera glides in: the other islands fly off-screen and the room fills the window, so you can see every detail. The sign docks at the top and the card at the bottom. Click anywhere, press `Esc` or use **⤺ Back to the village** to zoom back out.
+- **Click an island** and the camera glides right into the room and follows Claude around. The other islands fly off-screen. **Scroll** to zoom in or out further. Click anywhere, press `Esc` or use **⤺ Back to the village** to zoom back out.
+- **Drag any card** wherever you like, in the village view and the zoomed-in view separately. Positions are remembered (also after a reload), and **↺** on the card puts it back. A plain click on a card still zooms in and out.
 - **📜 Legend** explains every activity.
 - **✨ Demo** runs made-up agents, so you can see the village without any real work going on.
 - URL parameters:
