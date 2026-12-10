@@ -77,7 +77,7 @@ The effort level is read from the latest request in the transcript, so `/effort`
 | 💤 **Sleeping** | Stop | a short celebration 🎉, then into bed: the **lights go out** and `Z`s float up. A new task wakes it up |
 | 👋 / 🌙 | SessionStart / SessionEnd | the island rises from below and Claude reads in the armchair / Claude leaves and the island fades away |
 
-The card under each island shows the current activity, its detail (file, query or command), tool and file counts, tasks, a short history and a **timeline of the whole session** in that terminal: a coloured strip from the first event until now, the biggest shares (e.g. `✏️ coding 29%`, `💻 terminal 11%`) and red marks where tools failed. Time the model spends writing a tool call counts towards that tool; time before a prompt or stop counts as thinking.
+The card under each island shows the current activity, its detail (file, query or command), tool and file counts, tasks, a short history and a **timeline of the whole session** in that terminal: a coloured strip of the **active time only** (sleep and waiting for the first task are cut out), the biggest shares (e.g. `✏️ coding 29%`, `💻 terminal 11%`) and red marks where tools failed. Time the model spends writing a tool call counts towards that tool; time before a prompt or stop counts as thinking.
 
 ---
 

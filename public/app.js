@@ -1631,18 +1631,28 @@ function layout(list) {
 const TL_COL = { coding: '#ff9a4a', reading: '#7cc4f5', viewing: '#c79bff', searching: '#ffcf4a', research: '#4fc3b5', bash: '#4cc97a', planning: '#f28fb0', magic: '#a77bff', summon: '#ffb3c7', asking: '#ff5a6a', thinking: '#d6cfe6', compact: '#c9a27e', idle: '#4a4670', arrive: '#e8dfcf', leave: '#4a4670' };
 const TL_ICON = { coding: '✏️', reading: '📖', viewing: '🖼️', searching: '🔎', research: '🔭', bash: '💻', planning: '📋', magic: '🔮', summon: '🐣', asking: '🔔', thinking: '💭', compact: '🧹', idle: '💤', arrive: '👋', leave: '🌙' };
 const TL_NAME = { coding: 'coding', reading: 'reading', viewing: 'images', searching: 'searching', research: 'research', bash: 'terminal', planning: 'planning', magic: 'MCP/skills', summon: 'subagents', asking: 'waiting for you', thinking: 'thinking', compact: 'compacting', idle: 'asleep', arrive: 'arriving', leave: 'leaving' };
-// Same squeeze as the server's summary() – used for the demo
-function tlSummary(segs, errs, startedAt, now, B = 96) {
-  const t0 = Math.min(startedAt, segs[0][0]), span = Math.max(1, now - t0), w = span / B;
-  const slots = Array.from({ length: B }, () => ({})), total = {};
+// Same as the server's squeeze(): squeeze the ACTIVE time (sleep / waiting for the first task / leaving are cut out) into B slots.
+function squeeze(segs, errs, now, B) {
+  const runs = []; let total = 0;
   segs.forEach(([a, act], i) => {
     const b = i + 1 < segs.length ? segs[i + 1][0] : now;
-    total[act] = (total[act] || 0) + (b - a);
-    for (let k = Math.max(0, Math.floor((a - t0) / w)); k < B && t0 + k * w < b; k++) { const lo = Math.max(a, t0 + k * w), hi = Math.min(b, t0 + (k + 1) * w); if (hi > lo) slots[k][act] = (slots[k][act] || 0) + hi - lo; }
+    if (b > a && act !== 'idle' && act !== 'arrive' && act !== 'leave') { runs.push([a, b, act, total]); total += b - a; }
   });
+  const from = segs.length ? segs[0][0] : now;
+  if (!total) return { from, span: 0, slots: [], shares: [], errs: [] };
+  const w = total / B, slots = Array.from({ length: B }, () => ({})), sum = {};
+  for (const [a, b, act, off] of runs) {
+    sum[act] = (sum[act] || 0) + (b - a);
+    for (let k = Math.floor(off / w); k < B && k * w < off + (b - a); k++) {
+      const ov = Math.min(off + (b - a), (k + 1) * w) - Math.max(off, k * w);
+      if (ov > 0) slots[k][act] = (slots[k][act] || 0) + ov;
+    }
+  }
   const pick = (o) => Object.keys(o).sort((x, y) => o[y] - o[x])[0] || '';
-  return { from: t0, span, slots: slots.map(pick), shares: Object.entries(total).map(([a, ms]) => [a, Math.round(ms / span * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor((t - t0) / w))) };
+  const at = (t) => { for (const [a, b, , off] of runs) if (t >= a && t <= b) return off + (t - a); const prev = runs.filter((r) => r[1] <= t).pop(); return prev ? prev[3] + prev[1] - prev[0] : 0; };
+  return { from, span: total, slots: slots.map(pick), shares: Object.entries(sum).map(([a, ms]) => [a, Math.round((ms / total) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor(at(t) / w))) };
 }
+const tlSummary = (segs, errs, startedAt, now) => squeeze(segs, errs, now, 96);
 function timelineHtml(tl, full) {
   if (!tl || !tl.slots || !tl.slots.length) return '';
   const n = tl.slots.length, stops = [];
@@ -1651,7 +1661,7 @@ function timelineHtml(tl, full) {
   const shares = tl.shares.filter(([a, p]) => p >= 1 && a !== 'arrive').slice(0, full ? 6 : 3)
     .map(([a, p]) => `<span title="${TL_NAME[a] || a}"><u style="background:${TL_COL[a] || '#ccc'}"></u>${TL_ICON[a] || ''} ${full ? (TL_NAME[a] || a) + ' ' : ''}${Math.round(p)}%</span>`).join('');
   const st = new Date(tl.from).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return `<div class="tl"><div class="tl-head"><span>Whole session · since ${st} · ${fmtDur(tl.span)}</span>${(tl.errs || []).length ? `<span class="tl-e">🐛 ${tl.errs.length}</span>` : ''}</div>`
+  return `<div class="tl"><div class="tl-head"><span>Active time · session since ${st} · ${fmtDur(tl.span)} working</span>${(tl.errs || []).length ? `<span class="tl-e">🐛 ${tl.errs.length}</span>` : ''}</div>`
     + `<div class="tl-bar" style="background:linear-gradient(90deg,${stops.join(',')})">${errs}</div><div class="tl-shares">${shares}</div></div>`;
 }
 

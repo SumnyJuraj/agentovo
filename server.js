@@ -132,23 +132,31 @@ function record(s, act, now, toolCall) {
   tl.segs.push([now, act]);
   if (tl.segs.length > 20000) tl.segs.splice(0, tl.segs.length - 20000);
 }
-// Squeeze the whole session into BUCKETS slots (dominant activity per slot) plus total shares.
-const BUCKETS = 96;
-function summary(s, now) {
-  const tl = timelines.get(s.key);
-  if (!tl || !tl.segs.length) return null;
-  const t0 = Math.min(s.startedAt, tl.segs[0][0]), span = Math.max(1, now - t0), w = span / BUCKETS;
-  const slots = Array.from({ length: BUCKETS }, () => ({})), total = {};
-  for (let i = 0; i < tl.segs.length; i++) {
-    const [a, act] = tl.segs[i], b = i + 1 < tl.segs.length ? tl.segs[i + 1][0] : now;
-    total[act] = (total[act] || 0) + (b - a);
-    for (let k = Math.max(0, Math.floor((a - t0) / w)); k < BUCKETS && t0 + k * w < b; k++) {
-      const lo = Math.max(a, t0 + k * w), hi = Math.min(b, t0 + (k + 1) * w);
-      if (hi > lo) slots[k][act] = (slots[k][act] || 0) + (hi - lo);
+// Squeeze the ACTIVE time (sleep / waiting for the first task / leaving are cut out) into B slots.
+function squeeze(segs, errs, now, B) {
+  const runs = []; let total = 0;
+  segs.forEach(([a, act], i) => {
+    const b = i + 1 < segs.length ? segs[i + 1][0] : now;
+    if (b > a && act !== 'idle' && act !== 'arrive' && act !== 'leave') { runs.push([a, b, act, total]); total += b - a; }
+  });
+  const from = segs.length ? segs[0][0] : now;
+  if (!total) return { from, span: 0, slots: [], shares: [], errs: [] };
+  const w = total / B, slots = Array.from({ length: B }, () => ({})), sum = {};
+  for (const [a, b, act, off] of runs) {
+    sum[act] = (sum[act] || 0) + (b - a);
+    for (let k = Math.floor(off / w); k < B && k * w < off + (b - a); k++) {
+      const ov = Math.min(off + (b - a), (k + 1) * w) - Math.max(off, k * w);
+      if (ov > 0) slots[k][act] = (slots[k][act] || 0) + ov;
     }
   }
   const pick = (o) => Object.keys(o).sort((x, y) => o[y] - o[x])[0] || '';
-  return { from: t0, span, slots: slots.map(pick), shares: Object.entries(total).map(([a, ms]) => [a, Math.round((ms / span) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: tl.errs.map((t) => Math.min(BUCKETS - 1, Math.floor((t - t0) / w))) };
+  const at = (t) => { for (const [a, b, , off] of runs) if (t >= a && t <= b) return off + (t - a); const prev = runs.filter((r) => r[1] <= t).pop(); return prev ? prev[3] + prev[1] - prev[0] : 0; };
+  return { from, span: total, slots: slots.map(pick), shares: Object.entries(sum).map(([a, ms]) => [a, Math.round((ms / total) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor(at(t) / w))) };
+}
+const BUCKETS = 96;
+function summary(s, now) {
+  const tl = timelines.get(s.key);
+  return tl && tl.segs.length ? squeeze(tl.segs, tl.errs, now, BUCKETS) : null;
 }
 
 function setAct(s, act, sub, icon, text, detail, now, toolCall) {
