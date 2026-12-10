@@ -23,6 +23,7 @@ export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type Todo = { text: string; status: 'pending' | 'in_progress' | 'completed' };
 
+// `type` is a subagent's agent type, or the session name of a Claude Code process nested in the office.
 export type Helper = { id: string; type: string; activity: Activity; errorAt: number };
 
 export type Office = {

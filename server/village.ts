@@ -3,7 +3,14 @@ import type { HookEvent } from '../shared/hook.ts';
 import type { Activity, ActivityKind, Effort, Helper, Office, Todo, Village } from '../shared/village.ts';
 import { toolActivity } from './activity.ts';
 
-export type SessionInfo = { pid: number; name: string; desktop: boolean; status: 'busy' | 'idle' };
+// `parentPid` is the nearest Claude Code process above this one in the process tree.
+export type SessionInfo = {
+  pid: number;
+  parentPid: number | undefined;
+  name: string;
+  desktop: boolean;
+  status: 'busy' | 'idle';
+};
 export type RegistrySession = SessionInfo & { cwd: string; startedAt: number };
 
 const quietThinkingMs = 3500;
@@ -36,6 +43,7 @@ type OfficeState = Omit<Office, 'helpers'> &
   Tooling & {
     helpers: HelperState[];
     pid: number | undefined;
+    parentPid: number | undefined;
     sessionIds: Set<string>;
     finishedTools: string[];
     lastEvent: number;
@@ -211,6 +219,7 @@ function officeName(office: OfficeState): string {
 
 function useInfo(office: OfficeState, info: SessionInfo): void {
   office.pid = info.pid;
+  office.parentPid = info.parentPid;
   office.desktop = info.desktop;
   office.registryName = info.name;
   office.name = officeName(office);
@@ -260,6 +269,7 @@ function addOffice(state: VillageState, sessionId: string, cwd: string, startedA
     activeTool: undefined,
     toolDoneAt: undefined,
     pid: undefined,
+    parentPid: undefined,
     sessionIds: new Set([sessionId]),
     finishedTools: [],
     lastEvent: startedAt,
@@ -313,10 +323,44 @@ export function tick(state: VillageState, now: number): void {
   }
 }
 
+function toHelper({ id, type, activity, errorAt }: HelperState): Helper {
+  return { id, type, activity, errorAt };
+}
+
+// A nested session is a helper named after its session; one that has only arrived rests, as it has no task.
+function nestedHelper(office: OfficeState): Helper {
+  const { activity, errorAt } = office;
+  return {
+    id: office.key,
+    type: office.name,
+    activity: activity.kind === 'arrive' ? { ...activity, kind: 'idle' } : activity,
+    errorAt,
+  };
+}
+
+// A Claude Code process started inside another one (by a script, `claude -p` in Bash, any tool) works as a helper
+// in the topmost live office above it, with its own helpers. When that office leaves, it has its own house.
 export function snapshot(state: VillageState, now: number): Village {
+  const offices = [...state.offices.values()];
+  const byPid = new Map(
+    offices.flatMap((office) => (office.leaving || office.pid === undefined ? [] : [[office.pid, office] as const])),
+  );
+  const houseOf = (office: OfficeState): OfficeState | undefined => {
+    const parent = office.parentPid === undefined ? undefined : byPid.get(office.parentPid);
+    return parent && (houseOf(parent) ?? parent);
+  };
+  const houses: OfficeState[] = [];
+  const nested = new Map<OfficeState, Helper[]>();
+  for (const office of offices) {
+    const house = houseOf(office);
+    if (!house) houses.push(office);
+    else if (!office.leaving) {
+      nested.set(house, [...(nested.get(house) ?? []), nestedHelper(office), ...office.helpers.map(toHelper)]);
+    }
+  }
   return {
     now,
-    offices: [...state.offices.values()].map((office) => ({
+    offices: houses.map((office) => ({
       key: office.key,
       name: office.name,
       cwd: office.cwd,
@@ -327,7 +371,7 @@ export function snapshot(state: VillageState, now: number): Village {
       activity: office.activity,
       errorAt: office.errorAt,
       todos: office.todos,
-      helpers: office.helpers.map(({ id, type, activity, errorAt }) => ({ id, type, activity, errorAt })),
+      helpers: [...office.helpers.map(toHelper), ...(nested.get(office) ?? [])],
       history: office.history,
       leaving: office.leaving,
     })),

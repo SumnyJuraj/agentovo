@@ -65,7 +65,7 @@ test('a PostToolUse that arrives before its PreToolUse leaves the post state', (
 });
 
 test('/clear keeps the office, through the pid and through the folder', () => {
-  const info: SessionInfo = { pid: 41, name: '', desktop: true, status: 'busy' };
+  const info: SessionInfo = { pid: 41, parentPid: undefined, name: '', desktop: true, status: 'busy' };
   const withPid = createVillage();
   send(withPid, 0, { hook_event_name: 'SessionStart', session_title: 'Plant beans' }, info);
   send(withPid, 1000, { hook_event_name: 'SessionEnd', reason: 'clear' }, info);
@@ -119,7 +119,15 @@ test('PermissionRequest asks, Interrupt rests, StopFailure rests with an error',
 
 test('a process end makes its office leave, and the office goes after the fade', () => {
   const state = createVillage();
-  const session = { pid: 77, name: 'Desk app', desktop: true, status: 'idle', cwd, startedAt: 0 } as const;
+  const session = {
+    pid: 77,
+    parentPid: undefined,
+    name: 'Desk app',
+    desktop: true,
+    status: 'idle',
+    cwd,
+    startedAt: 0,
+  } as const;
   applyRegistry(state, new Map([['s1', session]]), 50);
   assert.equal(look(state), 'idle/');
   assert.equal(only(state).name, 'Desk app');
@@ -130,4 +138,28 @@ test('a process end makes its office leave, and the office goes after the fade',
   assert.equal(snapshot(state, 7900).offices.length, 1);
   tick(state, 8000);
   assert.equal(snapshot(state, 8000).offices.length, 0);
+});
+
+test('a session started inside another works in its office as a helper, and gets its own house when that one ends', () => {
+  const state = createVillage();
+  const session = (pid: number, parentPid: number | undefined, name: string) =>
+    ({ pid, parentPid, name, desktop: false, status: 'idle', cwd, startedAt: pid }) as const;
+  applyRegistry(
+    state,
+    new Map([
+      ['s1', session(10, undefined, 'Orchestra')],
+      ['s2', session(20, 10, 'Worker')],
+      ['s3', session(30, 20, 'Sub-worker')],
+    ]),
+    0,
+  );
+  send(state, 100, { session_id: 's3', hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_use_id: 't1' });
+  send(state, 200, { session_id: 's3', hook_event_name: 'SubagentStart', agent_id: 'h1', agent_type: 'Explore' });
+  const helpers = only(state).helpers.map(({ id, type, activity }) => `${id} ${type} ${activity.kind}`);
+  assert.equal(only(state).name, 'Orchestra');
+  assert.deepEqual(helpers, ['s2 Worker idle', 's3 Sub-worker coding', 'h1 Explore thinking']);
+
+  endProcess(state, 10, 300);
+  const houses = snapshot(state, 300).offices.map((office) => `${office.name} ${office.helpers.length}`);
+  assert.deepEqual(houses, ['Orchestra 0', 'Worker 2']);
 });
