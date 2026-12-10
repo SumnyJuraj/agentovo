@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!docs"]
+    "includes": ["**", "!docs", "!README.md"]
   },
   "formatter": {
     "enabled": true,
