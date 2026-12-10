@@ -17,7 +17,7 @@ Každý terminál, v ktorom beží `claude`, je jeden **lietajúci ostrov s kanc
 - **Hooky Claude Code** (`hook.js`) pri každej udalosti (štart, prompt, nástroj, koniec…) pošlú krátku správu na lokálny server. Nikdy nič nevypíšu a vždy skončia s kódom 0, takže agenta neovplyvnia (zdržia ho asi o 50 ms).
 - Pri **štarte agenta** hook sám spustí server (`server.js`, bez závislostí) a otvorí okno `http://127.0.0.1:47321/`, ak ešte nie je otvorené.
 - **Jeden terminál = jedna kancelária.** Kľúčom je PID procesu `claude`, preto kancelária prežije aj `/clear`. Keď terminál zavrieš, agent odíde a ostrov zmizne.
-- Udalosti zo **subagentov** sa nezobrazujú hlavnej postavičke, ale vílam pri runovom kruhu.
+- Udalosti zo **subagentov** sa nezobrazujú hlavnej postavičke, ale malým Claudom – každý subagent má vlastného (podľa `agent_id`).
 - Obloha, svetlo v izbách a hodiny na stene idú podľa **skutočného času** (deň, západ slnka, noc so svetluškami).
 
 ---
@@ -33,7 +33,7 @@ Model sa zisťuje z transcriptu session, takže zmenu cez `/model` uvidíš hne�
 | 🕶️ **Opus** | väčší, pixelové slnečné okuliare, tmavý plášť, žeravá aura |
 | 🔥 **Fable / Mythos** | najväčší, levituje, žiariace oči, ohnivá koruna, plášť so zlatým lemom, kruh rún, sála iskry |
 
-Postavička je voxelová (pixely s hĺbkou), pri chôdzi strieda nožičky a ručičkami robí to, čo práve treba: píše, máva, drží lupu, kladivo či čaj.
+Postavička je voxelová (pixely s hĺbkou), pri chôdzi strieda nožičky a ručičkami robí to, čo práve treba: píše, máva, drží lupu, knihu či kriedu.
 
 ---
 
@@ -53,22 +53,28 @@ Postavička je voxelová (pixely s hĺbkou), pri chôdzi strieda nožičky a ru�
 | Činnosť | Nástroje / udalosti | Čo uvidíš |
 |---|---|---|
 | ✏️ **Programuje** | Edit, Write, NotebookEdit | sedí za počítačom, na monitore beží kód, letia znaky `{ } => </>` |
+| 🪶 **Píše dokumentáciu** | Edit/Write `.md`, `.txt`, `.rst` … | na monitore pribúdajú odstavce, letia `¶ §` |
 | 📖 **Číta** | Read, LSP | pri knižnici s otvorenou knihou a okuliarmi |
+| 🖼️ **Prezerá obrázok / PDF** | Read obrázka alebo PDF | s lupou pri maliarskom stojane |
 | 🔎 **Hľadá** | Grep, Glob, ToolSearch | pri knižnici s lupou |
 | 🔭 **Research** | WebSearch | okuliare, pozerá ďalekohľadom z okna |
 | 🌐 **Číta web** | WebFetch, `curl` | točí glóbusom |
-| ⚙️ **Dielňa** | Bash | parný stroj, para, iskry od kladiva |
-| 🧪 / 🌿 / 📦 / 🔨 | testy / git / inštalácia / build | bublajúce banky / strom vetiev / bedne / kladivo |
+| 💻 **Terminál** | Bash | sedí za retro terminálom a píše, na zelenej obrazovke je **jeho príkaz a výstup** |
+| 🧪 Testy | `npm test`, `pytest` … | na obrazovke pribúdajú `✓` (občas červené `✗`) |
+| 🌿 Git / 🛫 Push | `git …` / `git push`, `gh pr create` | graf vetiev / z okna vyletí papierové lietadielko |
+| 📦 ⚙️ 🚀 Inštalácia, build, deploy | `npm install`, `make`, `vercel deploy`, `kubectl` … | progress bar s percentami, pri deployi vyletí raketa |
+| 🗄️ ✨ ▶️ ⏳ | databáza / lint a formátovanie / skript / beh na pozadí | tabuľka s riadkami / `✨ 0 problems` / rolujúci výstup / spinner a čas |
 | 📋 **Plánuje** | TodoWrite, Task*, plan mode | píše kriedou na tabuľu **skutočné úlohy** s fajkami a progressom |
 | 🔮 **Kúzli** | MCP nástroje, Skill | mávne prútikom pred magickým portálom |
 | 🕊️ **Posiela správu** | SendMessage | holubica odletí z okna |
-| 🧚 **Pomocníci** | Task / Agent | svieti runový kruh, okolo lietajú víly (počet = bežiaci subagenti) |
-| 🔔 **Čaká na teba** | AskUserQuestion, povolenia, schválenie plánu | máva, nad hlavou výkričník, karta pulzuje, mačka sa zobudí, v hlavičke `🔔 N čaká na teba` a systémová notifikácia |
+| 🐣 **Malí Claudovia** | Task / Agent (subagenti) | z runového kruhu sa vyliahne malý Claude za **každého subagenta**, odbehne robiť svoju vlastnú činnosť (vidno ju v bubline nad ním) a po dokončení zmizne v obláčiku |
+| 🔔 **Čaká na teba** | AskUserQuestion, povolenia, schválenie plánu | máva, nad hlavou výkričník, karta pulzuje, v hlavičke `🔔 N čaká na teba` a systémová notifikácia |
 | 💌 **Dostal úlohu** | UserPromptSubmit | holubica prinesie list, agent ho číta |
 | 💭 **Premýšľa** | medzi krokmi | stojí na koberci s bublinou `…` |
+| 🐛 **Chyba** | zlyhaný nástroj | okolo nôh mu lezie chrobák |
 | 🧹 **Upratuje pamäť** | PreCompact | zametá, lietajú papieriky |
-| ☕ **Oddychuje** | Stop | sedí v kresle s čajom, po 40 s zaspí (`z z z`) |
-| 👋 / 🌙 | SessionStart / SessionEnd | ostrov vyplává zdola / agent odíde a ostrov zmizne |
+| 💤 **Spí** | Stop | krátko oslavuje 🎉, potom si ľahne do postele, **zhasnú sa svetlá** a lietajú `Z`. Nová úloha ho zobudí |
+| 👋 / 🌙 | SessionStart / SessionEnd | ostrov vyplává zdola a Claude si číta v kresle / odíde a ostrov zmizne |
 
 Na karte pod ostrovom je aktuálna činnosť, detail (súbor, dopyt, príkaz), čas behu, počet nástrojov a súborov, úlohy a krátka história.
 

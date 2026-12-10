@@ -174,38 +174,44 @@ const ST = {
   searching: { x: 1.8, y: 2.2, face: -1, pose: 'magnify', glasses: 1 },
   research: { x: 3.35, y: 2.2, face: 1, pose: 'telescope', glasses: 1 },
   globe: { x: 2.5, y: 2.1, face: 1, pose: 'magnify', glasses: 1 },
-  bash: { x: 2.05, y: 8.5, face: -1, pose: 'hammer' },
+  bash: { x: 2.25, y: 8.5, face: -1, pose: 'type', sit: 21 },
+  viewing: { x: 9.0, y: 4.75, face: 1, pose: 'magnify', glasses: 1 },
   planning: { x: 6.4, y: 1.6, face: 1, pose: 'chalk' },
   magic: { x: 8.4, y: 1.9, face: 1, pose: 'wand' },
   mail: { x: 3.7, y: 1.5, face: 1, pose: 'letter' },
   summon: { x: 4.4, y: 4.2, face: 1, pose: 'wand' },
   asking: { x: 5.8, y: 8.7, face: 1, pose: 'wave' },
-  idle: { x: 7.6, y: 6.75, face: -1, pose: 'tea', sit: 19 },
+  lounge: { x: 7.6, y: 6.75, face: -1, pose: 'book', sit: 19 },
+  celebrate: { x: 4.8, y: 6.2, face: 1, pose: 'cheer' },
+  sleep: { x: 8.62, y: 9.25, face: 1, pose: 'walk', bed: 1 },
   thinking: { x: 4.6, y: 6.2, face: 1, pose: 'chin' },
   compact: { x: 5, y: 5.6, face: 1, pose: 'broom', wander: 1 },
   arrive: { x: 4.6, y: 6.4, face: 1, pose: 'wave' },
   leave: { x: 6.2, y: 9.6, face: 1, pose: 'wave' },
 };
 function stationFor(a, sub) {
+  if (a === 'idle') return ST.sleep;
   if (a === 'research' && (sub === 'fetch' || sub === 'net')) return ST.globe;
   if (a === 'magic' && sub === 'mail') return ST.mail;
   return ST[a] || ST.thinking;
 }
 
 const ACT_INFO = {
-  coding: ['✏️', 'Programuje', 'Edit · Write · NotebookEdit'],
+  coding: ['✏️', 'Programuje', 'Edit · Write · NotebookEdit – pri .md súboroch píše dokumentáciu 🪶'],
   reading: ['📖', 'Číta súbory', 'Read · LSP'],
+  viewing: ['🖼️', 'Prezerá obrázky a PDF', 'Read obrázka alebo PDF – pri maliarskom stojane'],
   searching: ['🔎', 'Hľadá v kóde', 'Grep · Glob · ToolSearch'],
-  research: ['🔭', 'Research na webe', 'WebSearch · WebFetch · curl'],
-  bash: ['⚙️', 'Dielňa – terminál', 'Bash: testy 🧪, git 🌿, inštalácia 📦, build 🔨'],
+  research: ['🔭', 'Research na webe', 'WebSearch (ďalekohľad) · WebFetch a curl (glóbus)'],
+  bash: ['💻', 'Pracuje v termináli', 'Bash – retro terminál ukazuje príkaz a výstup: testy 🧪, git 🌿, push 🛫 (vyletí lietadielko), deploy 🚀 (raketa), databáza 🗄️, lint ✨, build ⚙️, skripty ▶️, beh na pozadí ⏳'],
   planning: ['📋', 'Plánuje na tabuli', 'TodoWrite · Task* · plan mode'],
-  magic: ['🔮', 'Kúzli cez portál', 'MCP nástroje · Skill · SendMessage'],
-  summon: ['🧚', 'Posiela pomocníkov', 'Task / Agent – víly sú subagenti'],
+  magic: ['🔮', 'Kúzli cez portál', 'MCP nástroje · Skill · SendMessage (holubica)'],
+  summon: ['🐣', 'Malí Claudovia', 'Task / Agent – každý subagent je malý Claude, ktorý odbehne robiť svoju úlohu'],
   asking: ['🔔', 'Čaká na teba', 'AskUserQuestion · povolenia · schválenie plánu'],
   thinking: ['💭', 'Premýšľa', 'medzi krokmi a po tvojej správe (holubica nesie list)'],
-  idle: ['☕', 'Oddychuje', 'Stop – po chvíli v kresle zaspí'],
+  sleep: ['💤', 'Spí', 'Stop – zaoslavuje 🎉, ľahne si do postele a zhasne svetlá'],
+  bug: ['🐛', 'Chyba', 'keď nástroj zlyhá, okolo nôh mu lezie chrobák'],
   compact: ['🧹', 'Upratuje pamäť', 'PreCompact – kompaktovanie kontextu'],
-  arrive: ['👋', 'Príchod', 'SessionStart – nový terminál = nový ostrov'],
+  arrive: ['👋', 'Príchod', 'SessionStart – nový ostrov, Claude si čaká v kresle s knihou'],
   leave: ['🌙', 'Odchod', 'SessionEnd / zatvorený terminál – ostrov zmizne'],
 };
 
@@ -248,6 +254,7 @@ function createRoom(s) {
     codeW: Array.from({ length: 16 }, () => [4 + rand() * 14, rand() * 6, hsl(rand() * 360, 70, 72)]),
     x: st.x, y: st.y, face: 1, walking: false, vact: 'arrive', vsince: 0,
     seq: -1, recvAt: 0, born: performance.now(), particles: [], bird: null, emitAcc: {}, letterUntil: 0,
+    dark: 0, kids: new Map(), flyers: [], bug: null, lastErr: 0,
     wanderAt: 0, tx: st.x, ty: st.y, phase: rand() * TAU, data: s, endRecv: 0, focusHit: null,
   };
 }
@@ -276,7 +283,7 @@ function drawParticles(r, dt) {
     } else if (p.type === 'bubble') {
       ctx.strokeStyle = rgba(p.color, a); ctx.lineWidth = 0.9; ctx.beginPath(); ctx.arc(p.x + Math.sin(p.age * 6) * 1.5, p.y, p.size, 0, TAU); ctx.stroke();
     } else if (p.type === 'paper') {
-      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.age * 3 + p.size); ctx.fillStyle = rgba('#fffaf0', a); ctx.fillRect(-3, -2, 6, 4); ctx.restore();
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.age * 3 + p.size); ctx.fillStyle = rgba(p.color || '#fffaf0', a); ctx.fillRect(-3, -2, 6, 4); ctx.restore();
     }
   }
 }
@@ -290,7 +297,6 @@ function handPos(pose, t, walking) {
     case 'letter': return [[12, -21], [6, -21]];
     case 'magnify': return [[13 + Math.cos(t * 2) * 2.5, -28 + Math.sin(t * 2.6) * 2], [-6, -14]];
     case 'telescope': return [[10, -35], [7, -27]];
-    case 'hammer': { const a = Math.sin(t * 9); return [[11 + a * 2, -25 + a * 5], [-6, -14]]; }
     case 'chalk': return [[14 + Math.sin(t * 3.1) * 4, -39 + Math.sin(t * 6.3) * 3], [-6, -14]];
     case 'wand': return [[13, -33 + Math.sin(t * 3) * 2], [-7, -16]];
     case 'wave': return [[13 + Math.sin(t * 9) * 3, -47], [-6, -14]];
@@ -346,11 +352,11 @@ function clawdArms(pose, t, walking) {
   switch (pose) {
     case 'type': { const a = Math.sin(t * 17) > 0 ? 0.35 : 0, b = Math.sin(t * 17 + 2) > 0 ? 0.35 : 0; return [[1, 2.4 + a, 2, 1], [15, 2.4 + b, 2, 1]]; }
     case 'wave': return [B, [15, -1.1 + (Math.sin(t * 9) > 0 ? 0.35 : 0), 1, 2]];
+    case 'cheer': { const u = Math.sin(t * 10) > 0 ? 0.4 : 0; return [[2, -1.2 + u, 1, 2], [15, -1.2 + (0.4 - u), 1, 2]]; }
     case 'magnify': return [B, [15, 1 + Math.sin(t * 2.6) * 0.25, 2, 1]];
     case 'telescope': return [B, [15, 0.2, 2, 1]];
     case 'chalk': return [B, [15 + (Math.sin(t * 3) > 0 ? 0.6 : 0), 0.2 + Math.sin(t * 6.3) * 0.3, 2, 1]];
     case 'wand': return [B, [15, 0.6 + Math.sin(t * 3) * 0.2, 2, 1]];
-    case 'hammer': return [B, [15, 1.4 + Math.sin(t * 9) * 0.6, 2, 1]];
     case 'tea': return [B, [15, t % 7 < 1.2 ? 1 : 2, 2, 1]];
     case 'chin': return [B, [15, 1.4, 1.5, 1]];
     case 'book': case 'letter': return [[2, 2.6, 2, 1], [14, 2.6, 2, 1]];
@@ -376,7 +382,8 @@ function drawClaude(o) {
   if (!o.sit) { ctx.fillStyle = 'rgba(50,25,60,.24)'; ctx.beginPath(); ctx.ellipse(0, 0, 8 * PW - hover * 0.4, 4.2, 0, 0, TAU); ctx.fill(); }
   if (o.face < 0) ctx.scale(-1, 1);
   const bob = o.walking && !hover ? -Math.abs(Math.sin(t * 11)) * 2 : 0;
-  ctx.translate(0, bob - hover + (o.sit ? PH * 0.6 : 0));
+  const jump = pose === 'cheer' ? -Math.abs(Math.sin(t * 8)) * 7 : 0;
+  ctx.translate(0, bob - hover + jump + (o.sit ? PH * 0.6 : 0));
 
   if (K.aura) {
     ctx.globalCompositeOperation = 'lighter';
@@ -459,11 +466,6 @@ function drawProp(pose, h, t) {
     ctx.fillStyle = 'rgba(200,235,255,.55)'; ctx.strokeStyle = '#c8962e'; ctx.lineWidth = 1.6;
     ctx.beginPath(); ctx.arc(x + 7, y - 9, 5, 0, TAU); ctx.fill(); ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.beginPath(); ctx.arc(x + 5.5, y - 10.5, 1.3, 0, TAU); ctx.fill();
-  } else if (pose === 'hammer') {
-    const a = Math.sin(t * 9) * 0.7 - 0.4;
-    ctx.save(); ctx.translate(x, y); ctx.rotate(a);
-    ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(0, 2); ctx.lineTo(0, -11); ctx.stroke();
-    ctx.fillStyle = '#9aa3b5'; rrect(-4, -14, 8, 4, 1); ctx.fill(); ctx.restore();
   } else if (pose === 'chalk') {
     ctx.fillStyle = '#fffdf2'; ctx.fillRect(x + 1, y - 4, 2, 4);
   } else if (pose === 'wand') {
@@ -494,18 +496,6 @@ function drawLetter([x, y]) {
   ctx.fillStyle = '#e0435a'; ctx.beginPath(); ctx.arc(x - 1, y - 1.5, 1.6, 0, TAU); ctx.fill();
 }
 
-function drawFairy(x, y, t, hue, i) {
-  const c = hsl(hue + i * 55, 80, 75);
-  ctx.globalCompositeOperation = 'lighter'; glow(x, y, 16, c, 0.45); ctx.globalCompositeOperation = 'source-over';
-  const f = Math.sin(t * 30 + i) * 0.5 + 0.5;
-  ctx.fillStyle = 'rgba(235,245,255,.75)';
-  ctx.beginPath(); ctx.ellipse(x - 4, y - 3, 4.5, 2 + f * 1.5, -0.6, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(x + 4, y - 3, 4.5, 2 + f * 1.5, 0.6, 0, TAU); ctx.fill();
-  ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, y + 1, 3.2, 4, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#ffe4d2'; ctx.beginPath(); ctx.arc(x, y - 4.5, 3, 0, TAU); ctx.fill();
-  ctx.fillStyle = dk(c, 0.3); ctx.beginPath(); ctx.moveTo(x - 3, y - 6); ctx.lineTo(x + 1, y - 13); ctx.lineTo(x + 3, y - 6); ctx.fill();
-  ctx.fillStyle = '#3a2440'; ctx.fillRect(x + 0.5, y - 5, 0.9, 1.2);
-}
 function drawBird(x, y, t, flip) {
   ctx.save(); ctx.translate(x, y); if (flip) ctx.scale(-1, 1);
   const f = Math.sin(t * 22);
@@ -750,14 +740,17 @@ function furniture(r, t, v) {
     ctx.save(); planeX(0.33, 6.3);
     ctx.fillStyle = '#18203a'; ctx.fillRect(2, 49, 28, 31);
     ctx.save(); ctx.beginPath(); ctx.rect(2, 49, 28, 31); ctx.clip();
-    if (active === 'coding') {
+    if (active === 'coding' && v.sub === 'docs') {
+      const off = (t * 6) % 4.5;
+      for (let i = 0; i < 9; i++) { const w = i % 4 === 3 ? 10 : 22 - (i * 7) % 6; ctx.fillStyle = 'rgba(230,230,240,.85)'; ctx.fillRect(4, 77 - i * 4.5 + off - 4.5, w, 1.4); }
+    } else if (active === 'coding') {
       const off = (t * 14) % 4.5;
       for (let i = 0; i < 9; i++) {
         const k = (i + Math.floor(t * 14 / 4.5)) % r.codeW.length, [w, ind, c] = r.codeW[k];
         ctx.fillStyle = c; ctx.fillRect(4 + ind, 77 - i * 4.5 + off - 4.5, w, 1.8);
       }
-    } else if (active === 'idle') {
-      ctx.fillStyle = 'rgba(160,180,255,.25)'; ctx.font = '600 6px Fredoka'; ctx.save(); ctx.translate(9, 62); ctx.scale(1, -1); ctx.fillText('z z', 0, 0); ctx.restore();
+    } else if (active === 'sleep') {
+      ctx.fillStyle = '#05070d'; ctx.fillRect(2, 49, 28, 31);
     } else {
       ctx.fillStyle = 'rgba(140,200,255,.6)'; ctx.fillRect(4, 74, 10, 1.6); ctx.fillRect(4, 70, 16, 1.6);
       if (Math.floor(t * 2) % 2) ctx.fillRect(4, 65, 2.5, 2.5);
@@ -772,35 +765,20 @@ function furniture(r, t, v) {
   add(7.0, () => { box(2.12, 5.2, 0, 0.14, 0.14, 20, '#6d6275'); box(1.88, 4.95, 20, 0.7, 0.7, 5, r.pal.chair); });
   add(7.95, () => box(2.55, 4.95, 22, 0.15, 0.7, 26, r.pal.chair));
 
-  add(9.1, () => { // dielňa
+  add(9.1, () => { // stôl s retro terminálom
     for (const [x, y] of [[0.1, 7.5], [1.15, 7.5], [0.1, 9.45], [1.15, 9.45]]) box(x, y, 0, 0.12, 0.12, 32, '#7a5240');
     box(0, 7.4, 32, 1.35, 2.2, 6, '#9a7058');
-    const busy = active === 'bash';
-    box(0.08, 7.55, 38, 0.75, 1.0, 40, { top: '#e0a46e', py: '#c98b5a', px: '#a86f45' });
-    box(0.3, 7.75, 78, 0.2, 0.2, 24, '#7f7a8c');
-    ctx.save(); planeX(0.83, 8.55);
-    const gc = [7.5, 62], gr = 7, rot = t * (busy ? 4 : 0.3);
-    ctx.fillStyle = T('#ffd36b'); ctx.beginPath();
-    for (let k = 0; k < 16; k++) { const a = rot + k * TAU / 16, rr = k % 2 ? gr : gr + 2.2; ctx[k ? 'lineTo' : 'moveTo'](gc[0] + Math.cos(a) * rr, gc[1] + Math.sin(a) * rr); }
-    ctx.closePath(); ctx.fill(); ctx.fillStyle = T('#a86f45'); ctx.beginPath(); ctx.arc(gc[0], gc[1], 2.3, 0, TAU); ctx.fill();
-    ctx.fillStyle = '#18203a'; ctx.fillRect(1.5, 42, 13, 9);
-    ptext(busy && Math.floor(t * 3) % 2 ? '>_' : '>', 3, 44.5, '600 5px JetBrains Mono, monospace', '#8dffb0');
+    box(0.08, 7.9, 38, 0.6, 1.2, 30, '#c9bfa9');                     // zadná časť CRT
+    box(0.68, 7.75, 38, 0.3, 1.5, 36, { top: '#efe8d6', py: '#e2dac8', px: '#d6cdb8' }); // predná maska
+    ctx.save(); planeX(0.98, 9.25);
+    drawTerminalScreen(r, t, v);
     ctx.restore();
-    // banky s elixírmi
-    const flasks = [[0.95, 8.0, '#7ee08a'], [1.0, 8.45, '#ff9cc2'], [0.95, 9.2, '#8fd3ff']];
-    flasks.forEach(([x, y, c], i) => {
-      const [fx, fy] = P(x, y, 38);
-      ctx.fillStyle = 'rgba(230,245,255,.55)'; ctx.strokeStyle = 'rgba(80,70,100,.5)'; ctx.lineWidth = 0.7;
-      ctx.beginPath(); ctx.arc(fx, fy - 4.5, 4.5, 0, TAU); ctx.fill(); ctx.stroke(); ctx.fillRect(fx - 1.5, fy - 13, 3, 5);
-      ctx.fillStyle = T(c); ctx.beginPath(); ctx.arc(fx, fy - 4.5, 4, 0.1, Math.PI - 0.1); ctx.fill();
-      if (busy && v.sub === 'test' && Math.random() < 0.08) emit(r, { type: 'bubble', x: fx + (Math.random() - 0.5) * 2, y: fy - 13, vy: -18, life: 1.1, size: 1.2 + Math.random(), color: c });
-    });
-    if (busy && v.sub === 'git') { // malý strom vetiev
-      const [gx, gy] = P(0.6, 9.3, 38);
-      ctx.strokeStyle = T('#6d4b37'); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, gy - 14); ctx.moveTo(gx, gy - 6); ctx.lineTo(gx + 5, gy - 12); ctx.moveTo(gx, gy - 9); ctx.lineTo(gx - 5, gy - 15); ctx.stroke();
-      for (const [dx, dy] of [[0, -15], [5, -13], [-5, -16]]) { ctx.fillStyle = '#7fe08a'; ctx.beginPath(); ctx.arc(gx + dx, gy + dy, 2, 0, TAU); ctx.fill(); }
-    }
+    box(1.02, 8.05, 38, 0.28, 0.95, 2, '#ddd5c3');                    // klávesnica
+    box(0.2, 9.05, 38, 0.3, 0.3, 6, '#d9825b');                       // kaktus
+    const [kx, ky] = P(0.35, 9.2, 44);
+    ctx.fillStyle = T('#5aa642'); rrect(kx - 2.5, ky - 11, 5, 12, 2.5); ctx.fill(); rrect(kx + 1.5, ky - 7, 4, 2.4, 1.2); ctx.fill(); rrect(kx + 3.2, ky - 10, 2.2, 5, 1.1); ctx.fill();
   });
+  add(10.6, () => { box(2.17, 8.43, 0, 0.14, 0.14, 18, '#6d6275'); box(1.98, 8.22, 18, 0.55, 0.55, 4, r.pal.chair); }); // stolička
   if (active === 'bash' && v.sub === 'install') {
     add(11.6, () => { box(1.6, 9.0, 0, 0.75, 0.75, 22, '#d4a373'); box(2.45, 9.2, 0, 0.6, 0.6, 16, '#c49060'); box(1.7, 9.1, 22, 0.55, 0.55, 14, '#e0b383'); });
   }
@@ -830,11 +808,42 @@ function furniture(r, t, v) {
   add(13.7, () => { box(7.05, 6.0, 16, 1.15, 0.28, 32, r.pal.arm); box(7.0, 6.1, 16, 0.22, 1.15, 12, r.pal.arm); }); // operadlo + ľavá opierka
   add(13.9, () => { box(7.05, 6.1, 0, 1.15, 1.15, 16, dk(r.pal.arm, 0.1)); box(7.2, 6.3, 16, 0.85, 0.95, 4, lt(r.pal.arm, 0.2)); });
   add(14.8, () => box(8.0, 6.1, 16, 0.22, 1.15, 12, r.pal.arm));
-  add(13.6, () => { // stolík s lampou a čajníkom
+  add(13.6, () => { // stolík s lampou
     box(8.45, 5.1, 0, 0.5, 0.5, 22, '#9c6b45');
     const [lx, ly] = P(8.7, 5.35, 22);
     ctx.strokeStyle = T('#6d6275'); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly - 18); ctx.stroke();
     ctx.fillStyle = T('#ffd6a0'); ctx.beginPath(); ctx.moveTo(lx - 7, ly - 16); ctx.lineTo(lx + 7, ly - 16); ctx.lineTo(lx + 4, ly - 26); ctx.lineTo(lx - 4, ly - 26); ctx.fill();
+  });
+
+  // posteľ (spí v nej po dokončení práce)
+  add(16.4, () => {
+    box(7.75, 7.42, 0, 1.75, 0.16, 36, '#8a5a35');                    // čelo
+    box(7.75, 7.58, 0, 1.75, 2.1, 13, '#a87a50');                     // rám
+    box(7.83, 7.63, 13, 1.6, 1.98, 6, '#fff6ea');                     // matrac
+    box(7.98, 7.7, 19, 1.3, 0.5, 4, '#ffffff');                       // vankúš
+  });
+  add(18.0, () => {                                                    // perina
+    box(7.8, 8.45, 19, 1.66, 1.2, 3.5, { top: lt(r.pal.rug, 0.15), py: r.pal.rug2, px: dk(r.pal.rug2, 0.1) });
+    ctx.save(); planeF(); ctx.translate(0, 0);
+    ctx.restore();
+    const [a1, b1] = P(7.8, 8.85, 22.5), [a2, b2] = P(9.46, 8.85, 22.5);
+    ctx.strokeStyle = rgba(T(lt(r.pal.rug, 0.5)), 0.7); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); ctx.stroke();
+  });
+  add(18.6, () => box(7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35'));    // nožné čelo
+
+  add(13.2, () => { // maliarsky stojan (prezeranie obrázkov a PDF)
+    const top = P(9.3, 3.7, 50);
+    ctx.strokeStyle = T('#8a5a35'); ctx.lineWidth = 1.6;
+    for (const f of [P(8.95, 3.85), P(9.7, 3.85), P(9.3, 3.35)]) { ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(f[0], f[1]); ctx.stroke(); }
+    ctx.save(); planeY(3.75, 8.85);
+    ctx.fillStyle = T('#a0703c'); ctx.fillRect(-1, 16, 17, 2.5);
+    ctx.fillStyle = T('#fffaf0'); ctx.fillRect(0, 19, 15, 22);
+    const g = ctx.createLinearGradient(0, 40, 0, 26); g.addColorStop(0, T('#ffd1a1')); g.addColorStop(1, T('#9fd3ff'));
+    ctx.fillStyle = g; ctx.fillRect(1.2, 26, 12.6, 13.8);
+    ctx.fillStyle = T('#7cc65a'); ctx.beginPath(); ctx.moveTo(1.2, 26); ctx.quadraticCurveTo(5, 33, 8, 29); ctx.quadraticCurveTo(11, 33, 13.8, 28); ctx.lineTo(13.8, 26); ctx.fill();
+    ctx.fillStyle = T('#ff9a4a'); ctx.beginPath(); ctx.arc(10, 36, 2, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(60,40,60,.5)'; ctx.fillRect(1.2, 21, 8, 1); ctx.fillRect(1.2, 23, 11, 1);
+    ctx.restore();
   });
 
   // mačka spí na koberci
@@ -873,14 +882,105 @@ function furniture(r, t, v) {
   return L;
 }
 
+// Obsah retro terminálu (rovina obrazovky: u 2–22, v 42–70, v ide hore)
+const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+function drawTerminalScreen(r, t, v) {
+  ctx.fillStyle = '#0a140f'; ctx.fillRect(2, 42, 20.5, 28);
+  if (v.act === 'sleep') return;
+  const on = v.act === 'bash';
+  ctx.save(); ctx.beginPath(); ctx.rect(2, 42, 20.5, 28); ctx.clip();
+  const G = '#7dffa8', D = 'rgba(125,255,168,.45)', F = '500 3.3px JetBrains Mono, monospace';
+  if (!on) {
+    ptext('$', 3.2, 66, F, D);
+    if (Math.floor(t * 2) % 2) { ctx.fillStyle = D; ctx.fillRect(5.6, 65.6, 1.8, 2.6); }
+    ctx.restore(); return;
+  }
+  const el = (performance.now() - r.recvAt) / 1000;                    // čas od spustenia príkazu
+  const cmd = String(r.data.detail || '').slice(0, 13);
+  ptext('$ ' + cmd, 3.2, 66, F, G);
+  const line = (i, txt, col) => ptext(txt, 3.2, 61 - i * 4.3, F, col || D);
+  const sub = v.sub;
+  if (sub === 'test') {
+    const names = ['cart', 'api', 'auth', 'utils', 'db'];
+    const n = Math.min(5, Math.floor(el * 2.2));
+    for (let i = 0; i < n; i++) line(i, (i === 3 && (r.seq % 3 === 0) ? '✗ ' : '✓ ') + names[i], i === 3 && r.seq % 3 === 0 ? '#ff6b7a' : G);
+  } else if (sub === 'git' || sub === 'push') {
+    const g = sub === 'push' ? ['* main', '|  ↑ origin', '|  push ok ✓'] : ['* main', '|\\', '| * feat', '|/'];
+    g.slice(0, Math.min(g.length, Math.floor(el * 2.5))).forEach((x, i) => line(i, x, i ? D : G));
+  } else if (sub === 'install' || sub === 'build' || sub === 'deploy') {
+    const k = Math.min(1, (el * 0.35) % 1.15);
+    line(0, sub === 'install' ? 'fetching…' : sub === 'deploy' ? 'uploading…' : 'compiling…');
+    ctx.strokeStyle = G; ctx.lineWidth = 0.5; ctx.strokeRect(3.2, 50, 17, 3);
+    ctx.fillStyle = G; ctx.fillRect(3.6, 50.4, 16.2 * k, 2.2);
+    ptext(Math.round(k * 100) + '%', 3.2, 45.5, F, G);
+  } else if (sub === 'db') {
+    ctx.strokeStyle = D; ctx.lineWidth = 0.4;
+    for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(3, 61 - i * 4); ctx.lineTo(21, 61 - i * 4); ctx.stroke(); }
+    for (const u of [3, 9, 15, 21]) { ctx.beginPath(); ctx.moveTo(u, 61); ctx.lineTo(u, 49); ctx.stroke(); }
+    line(3, '(3 rows)', G);
+  } else if (sub === 'lint') {
+    line(0, 'checking…'); if (el > 1) line(1, '✨ 0 problems', G);
+  } else if (sub === 'watch') {
+    line(0, SPIN[Math.floor(t * 10) % SPIN.length] + ' running…', G);
+    line(1, 'elapsed ' + Math.floor(el) + 's');
+  } else {
+    const off = (t * 9) % 4.3;                                          // rolujúci výstup
+    for (let i = 0; i < 5; i++) { const w = 4 + ((i * 7 + r.seq) % 13); ctx.fillStyle = D; ctx.fillRect(3.2, 58 - i * 4.3 + off - 4.3, w, 1.5); }
+  }
+  if (Math.floor(t * 2.5) % 2) { ctx.fillStyle = G; ctx.fillRect(19.4, 43.5, 1.8, 2.6); }
+  ctx.restore();
+}
+
 // ───────────────────────── logika jednej izby ─────────────────────────
 function visualAct(r, now) {
   const s = r.data;
   if (s.ending) return 'leave';
   let a = s.act;
-  if (a === 'arrive' && now - r.recvAt > 3500) a = 'idle';
-  if (s.phase === 'post' && !['idle', 'asking', 'leave', 'arrive'].includes(a) && now - r.recvAt > 3500) a = 'thinking';
+  if (a === 'arrive' && now - r.recvAt > 3500) a = 'lounge';
+  if (a === 'idle') a = s.sub === 'done' && now - r.recvAt < 2600 ? 'celebrate' : 'sleep';
+  if (s.phase === 'post' && !['idle', 'asking', 'leave', 'arrive'].includes(s.act) && now - r.recvAt > 3500) a = 'thinking';
   return a;
+}
+
+// ── malí Claudovia (subagenti) ──
+const KID = { lvl: 0, name: 'mini', size: 0.5, col: '#EE9C7C', aura: 0 };
+const KID_OFF = [[0.75, 0.75], [-0.35, 1.05], [1.05, -0.45], [0.35, 1.45], [1.35, 0.55], [-0.55, 0.45]];
+function syncKids(r, now) {
+  const s = r.data, list = (s.kids || []).slice(0, 6);
+  const n = Math.min(6, Math.max(s.subagents || 0, list.length));
+  const seen = new Set();
+  const poof = (x, y) => { const [px, py] = P(x, y, 10); for (let k = 0; k < 12; k++) emit(r, { type: 'spark', x: px + (Math.random() - 0.5) * 16, y: py - Math.random() * 14, vx: (Math.random() - 0.5) * 30, vy: -10 - Math.random() * 20, life: 0.9, size: 1.8, color: '#ffd6c4' }); };
+  for (let i = 0; i < n; i++) {
+    const d = list[i] || { id: 'anon' + i, act: '' };
+    let k = r.kids.get(d.id);
+    if (!k && !String(d.id).startsWith('anon')) {                      // skutočné id prevezme čakajúce „anon“ dieťa
+      const anon = [...r.kids.values()].find((x) => String(x.id).startsWith('anon') && !x.gone && !seen.has(x.id));
+      if (anon) { r.kids.delete(anon.id); anon.id = d.id; k = anon; r.kids.set(d.id, k); }
+    }
+    if (!k) { k = { id: d.id, x: 5, y: 5.4, face: 1, walking: false, born: now, phase: Math.random() * TAU, gone: 0 }; r.kids.set(d.id, k); poof(5, 5.4); }
+    k.i = i; k.data = d; k.gone = 0; seen.add(d.id);
+  }
+  for (const [id, k] of r.kids) {
+    if (seen.has(id)) continue;
+    if (!k.gone) { k.gone = now; poof(k.x, k.y); }
+    if (now - k.gone > 500) r.kids.delete(id);
+  }
+}
+function updateKid(k, t, dt) {
+  const d = k.data || {};
+  let tx, ty;
+  k.st = null;
+  if (d.act && ST[d.act] && !['summon', 'asking', 'idle', 'thinking', 'arrive', 'leave'].includes(d.act)) {
+    k.st = stationFor(d.act, d.sub);
+    const o = KID_OFF[k.i % KID_OFF.length];
+    tx = clamp(k.st.x + o[0], 0.5, 9.5); ty = clamp(k.st.y + o[1], 0.5, 9.5);
+  } else { const a = t * 0.3 + k.i * TAU / 6; tx = 5 + Math.cos(a) * 1.3; ty = 5.4 + Math.sin(a) * 1.3; }
+  const dx = tx - k.x, dy = ty - k.y, dist = Math.hypot(dx, dy);
+  if (dist > 0.05) {
+    const m = Math.min(1, (2.4 * dt) / dist); k.x += dx * m; k.y += dy * m; k.walking = dist > 0.12;
+    if (Math.abs(dx - dy) > 0.02) k.face = dx - dy > 0 ? 1 : -1;
+  } else k.walking = false;
+  if (!k.walking && k.st) k.face = k.st.face;
 }
 
 function updateRoom(r, t, dt, now) {
@@ -901,17 +1001,18 @@ function updateRoom(r, t, dt, now) {
   } else { r.walking = false; if (!st.wander) r.face = st.face; }
 }
 
-function emitters(r, t, dt, now, v, cp, K) {
+function emitters(r, t, dt, now, v, cp, K, head) {
   const a = v.act;
   const [hx, hy] = cp; // stred tela postavičky v lokálnych súradniciach
   // efekty podľa modelu: Fable sála iskry, Opus jemne žeravie, Haiku púšťa kvietky
   if (K.lvl >= 4 && every(r, 'ember', dt, 0.09)) emit(r, { type: 'spark', x: hx + (Math.random() - 0.5) * 26, y: hy + 6 - Math.random() * 20, vx: (Math.random() - 0.5) * 8, vy: -18 - Math.random() * 18, life: 1.3, size: 1.2 + Math.random() * 1.3, color: Math.random() < 0.6 ? '#ffb347' : '#ff6a2a' });
   if (K.lvl === 3 && every(r, 'ember', dt, 0.4)) emit(r, { type: 'spark', x: hx + (Math.random() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   if (K.lvl === 1 && every(r, 'petal', dt, 1.6)) emit(r, { type: 'text', text: '✿', x: hx + (Math.random() - 0.5) * 16, y: hy - 18, vx: 4, vy: -8, life: 2, size: 6, color: '#ff9cc2' });
+  if (a === 'celebrate' && every(r, 'conf', dt, 0.05)) emit(r, { type: 'paper', x: hx + (Math.random() - 0.5) * 30, y: hy - 30, vx: (Math.random() - 0.5) * 70, vy: -40 - Math.random() * 30, grav: 120, life: 1.6, size: Math.random() * 3, color: hsl(Math.random() * 360, 85, 65) });
   if (r.walking) return;
   if (a === 'coding' && every(r, 'g', dt, 0.28)) {
     const [mx, my] = P(0.3, 5.3, 86);
-    emit(r, { type: 'text', text: GLYPHS[Math.floor(Math.random() * GLYPHS.length)], x: mx + Math.random() * 14, y: my, vx: 6 + Math.random() * 8, vy: -16 - Math.random() * 8, life: 2.4, size: 7 + Math.random() * 3, color: hsl(Math.random() * 360, 75, 72) });
+    emit(r, { type: 'text', text: v.sub === 'docs' ? ['Aa', '¶', '—', '“ ”', '§'][Math.floor(Math.random() * 5)] : GLYPHS[Math.floor(Math.random() * GLYPHS.length)], x: mx + Math.random() * 14, y: my, vx: 6 + Math.random() * 8, vy: -16 - Math.random() * 8, life: 2.4, size: 7 + Math.random() * 3, color: hsl(Math.random() * 360, 75, 72) });
   }
   if ((a === 'reading' || a === 'searching') && every(r, 'r', dt, 0.45)) {
     emit(r, { type: a === 'searching' ? 'spark' : 'text', text: 'abcxyz?'[Math.floor(Math.random() * 7)], x: hx + (Math.random() - 0.5) * 20, y: hy + 10, vx: (Math.random() - 0.5) * 6, vy: -14, life: 1.6, size: a === 'searching' ? 2.2 : 6, color: a === 'searching' ? '#fff3a0' : '#8a6c9a' });
@@ -920,10 +1021,14 @@ function emitters(r, t, dt, now, v, cp, K) {
     const [bx, by] = v.sub === 'fetch' || v.sub === 'net' ? P(2.42, 0.92, 52) : P(4.35, 0.6, 76);
     emit(r, { type: 'spark', x: bx + (Math.random() - 0.5) * 8, y: by, vx: (Math.random() - 0.3) * 10, vy: -12 - Math.random() * 10, life: 1.8, size: 2 + Math.random() * 1.5, color: Math.random() < 0.5 ? '#bfe3ff' : '#fff3a0' });
   }
-  if (a === 'bash') {
-    if (every(r, 's', dt, 0.32)) { const [sx, sy] = P(0.4, 7.85, 104); emit(r, { type: 'puff', x: sx, y: sy, vx: 4 + Math.random() * 4, vy: -14, life: 2.2, size: 4 + Math.random() * 2, color: '#ffffff' }); }
-    if (every(r, 'h', dt, 0.7)) for (let k = 0; k < 4; k++) emit(r, { type: 'spark', x: hx - 14 * (r.face < 0 ? 1 : -1), y: hy + 14, vx: (Math.random() - 0.5) * 50, vy: -30 - Math.random() * 20, grav: 90, life: 0.6, size: 1.6, color: '#ffd36b' });
+  if (a === 'bash' && every(r, 'term', dt, 0.45)) {
+    const [sx, sy] = P(0.95, 8.5, 78);
+    const sym = { test: ['✓', '✓', '✗'], lint: ['✨'], db: ['▦'], push: ['↑'], git: ['⎇', '*'], watch: ['⏳'] }[v.sub] || ['$', '>_', '{}', '01', '|'];
+    const tx = sym[Math.floor(Math.random() * sym.length)];
+    emit(r, { type: 'text', text: tx, x: sx + Math.random() * 10, y: sy, vx: 4 + Math.random() * 6, vy: -14 - Math.random() * 6, life: 2, size: 7, color: tx === '✗' ? '#ff6b7a' : '#7dffa8' });
   }
+  if (a === 'viewing' && every(r, 'vw', dt, 0.3)) { const [ex, ey] = P(9.3, 3.75, 34); emit(r, { type: 'spark', x: ex + (Math.random() - 0.5) * 16, y: ey - Math.random() * 16, vy: -10, life: 1.2, size: 1.8, color: hsl(Math.random() * 360, 80, 75) }); }
+  if (a === 'sleep' && head && every(r, 'z', dt, 0.9)) emit(r, { type: 'text', text: 'Z', x: head[0] + 6, y: head[1], vx: 8, vy: -11, life: 2.6, size: 7 + Math.random() * 4, color: '#cfd8ff' });
   if (a === 'planning' && every(r, 'c', dt, 0.3)) emit(r, { type: 'puff', x: hx + 16, y: hy - 6, vx: (Math.random() - 0.5) * 6, vy: 8, life: 0.9, size: 1.2, color: '#ffffff' });
   if (a === 'magic' && v.sub !== 'mail' && every(r, 'm', dt, 0.12)) {
     const [px, py] = P(9.1, 0, 42), ang = Math.random() * TAU;
@@ -933,10 +1038,6 @@ function emitters(r, t, dt, now, v, cp, K) {
     const ang = Math.random() * TAU, [cx, cy] = P(5 + Math.cos(ang) * 1.75, 5.4 + Math.sin(ang) * 1.75);
     emit(r, { type: 'spark', x: cx, y: cy, vy: -20 - Math.random() * 10, life: 1.5, size: 1.6, color: '#d7b8ff' });
   }
-  if (a === 'idle') {
-    if (every(r, 'tea', dt, 0.6)) emit(r, { type: 'puff', x: hx + 10 * r.face, y: hy + 14, vx: 2, vy: -9, life: 1.6, size: 1.6, color: '#ffffff' });
-    if (now - r.vsince > 40000 && every(r, 'z', dt, 1.1)) emit(r, { type: 'text', text: 'z', x: hx + 8, y: hy - 14, vx: 9, vy: -12, life: 2.4, size: 8 + Math.random() * 4, color: '#9fb4ff' });
-  }
   if (a === 'compact' && every(r, 'd', dt, 0.18)) {
     emit(r, { type: 'puff', x: hx + 18 * r.face, y: hy + 36, vx: (Math.random() - 0.5) * 20, vy: -8, life: 1.2, size: 3 + Math.random() * 3, color: '#e8d8c8' });
     if (Math.random() < 0.3) emit(r, { type: 'paper', x: hx + (Math.random() - 0.5) * 40, y: hy + 30, vx: (Math.random() - 0.5) * 20, vy: -20, grav: 30, life: 1.4, size: Math.random() * 3 });
@@ -945,14 +1046,16 @@ function emitters(r, t, dt, now, v, cp, K) {
   if (a === 'thinking' && every(r, 'th', dt, 0.55 / eff[0])) { const ang = Math.random() * TAU; emit(r, { type: 'spark', x: hx + Math.cos(ang) * (12 + eff[0] * 3), y: hy - 14 + Math.sin(ang) * 5, vy: -6 - eff[0] * 2, life: 1 + eff[0] * 0.15, size: 1.4 + eff[0] * 0.25, color: eff[0] >= 3 ? eff[1] : '#fff3a0' }); }
 }
 
-const BUBBLE_ICON = { coding: '⌨️', reading: '📖', searching: '🔎', research: '🔭', planning: '📋', magic: '🔮', summon: '🧚', compact: '🧹', arrive: '👋', leave: '🌙' };
+const BUBBLE_ICON = { coding: '⌨️', reading: '📖', viewing: '🖼️', searching: '🔎', research: '🔭', planning: '📋', magic: '🔮', summon: '🐣', compact: '🧹', arrive: '👋', leave: '🌙', sleep: '💤', celebrate: '🎉' };
+const BASH_ICON = { test: '🧪', push: '🛫', git: '🌿', install: '📦', deploy: '🚀', lint: '✨', build: '⚙️', db: '🗄️', look: '🗂️', script: '▶️', watch: '⏳' };
 function drawBubble(r, v, x, y, t, now) {
   const a = v.act;
   let icon = BUBBLE_ICON[a];
-  if (a === 'bash') icon = { test: '🧪', git: '🌿', install: '📦', build: '🔨', look: '🗂️' }[v.sub] || '⚙️';
+  if (a === 'bash') icon = BASH_ICON[v.sub] || '💻';
+  if (a === 'coding' && v.sub === 'docs') icon = '🪶';
+  if (r.bug && now - r.bug.t0 < 3500 && a !== 'sleep') icon = '🐛';
   if (a === 'research' && (v.sub === 'fetch' || v.sub === 'net')) icon = '🌐';
   if (a === 'magic' && v.sub === 'mail') icon = '🕊️';
-  if (now - r.data.err < 2500 && a !== 'idle') icon = '😵';
   const by = y - 6 + Math.sin(t * 2.5) * 1.5;
   if (a === 'thinking') {
     ctx.fillStyle = 'rgba(255,255,255,.95)';
@@ -972,7 +1075,7 @@ function drawBubble(r, v, x, y, t, now) {
     ctx.fillText(r.data.sub === 'permission' ? '!' : '?', x, by - 9 - bounce);
     return;
   }
-  if (!icon || (a === 'idle')) return;
+  if (!icon) return;
   ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = 'rgba(120,80,130,.25)'; ctx.lineWidth = 1;
   rrect(x - 12, by - 24, 24, 21, 8); ctx.fill(); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(x - 3, by - 4); ctx.lineTo(x, by + 2); ctx.lineTo(x + 3, by - 4); ctx.fill();
@@ -980,12 +1083,41 @@ function drawBubble(r, v, x, y, t, now) {
   ctx.fillText(icon, x, by - 13); ctx.textBaseline = 'alphabetic';
 }
 
+function drawBugAt(x, y, t) {
+  ctx.fillStyle = '#2f6b2a';
+  ctx.strokeStyle = '#1f3a1c'; ctx.lineWidth = 0.7;
+  for (let k = -1; k <= 1; k++) { const w = Math.sin(t * 20 + k) * 1.2; ctx.beginPath(); ctx.moveTo(x + k * 2, y); ctx.lineTo(x + k * 2.6 + w, y - 3); ctx.moveTo(x + k * 2, y); ctx.lineTo(x + k * 2.6 - w, y + 3); ctx.stroke(); }
+  ctx.beginPath(); ctx.ellipse(x, y, 4, 2.6, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#e0435a'; ctx.beginPath(); ctx.arc(x - 1, y - 0.5, 0.8, 0, TAU); ctx.arc(x + 1.5, y + 0.6, 0.7, 0, TAU); ctx.fill();
+  ctx.fillStyle = '#1f3a1c'; ctx.beginPath(); ctx.arc(x + 4, y, 1.6, 0, TAU); ctx.fill();
+}
+function drawFlyer(f, now, t) {
+  const k = (now - f.t0) / 2600;
+  if (k >= 1) return false;
+  const a = P(0.95, 8.5, 70), w = P(3.7, 0, 72), out = P(7, -4, 190);
+  const e = ease(Math.min(1, k * 1.6)), e2 = ease(clamp((k - 0.62) / 0.38, 0, 1));
+  const x = k < 0.62 ? lerp(a[0], w[0], e) : lerp(w[0], out[0], e2), y = k < 0.62 ? lerp(a[1], w[1], e) - Math.sin(e * Math.PI) * 30 : lerp(w[1], out[1], e2);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.45);
+  if (f.type === 'plane') {
+    ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(90,80,120,.6)'; ctx.lineWidth = 0.6;
+    ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-7, -5); ctx.lineTo(-3, 0); ctx.lineTo(-7, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else {
+    ctx.globalCompositeOperation = 'lighter'; glow(-9, 0, 9, '#ffb347', 0.8); ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#ff7a3d'; ctx.beginPath(); ctx.moveTo(-6, -2.5); ctx.lineTo(-11 - Math.random() * 3, 0); ctx.lineTo(-6, 2.5); ctx.fill();
+    ctx.fillStyle = '#f2f2f7'; rrect(-6, -3, 12, 6, 3); ctx.fill();
+    ctx.fillStyle = '#e0435a'; ctx.beginPath(); ctx.moveTo(6, -3); ctx.quadraticCurveTo(11, 0, 6, 3); ctx.fill();
+    ctx.fillStyle = '#7fc8ff'; ctx.beginPath(); ctx.arc(1.5, 0, 1.4, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+  return true;
+}
+
 function drawRoom(r, t, dt, now) {
   const s = r.data;
   const a = r.vact;
   const v = {
     act: a, sub: s.sub, todos: s.todos || [],
-    summonGlow: clamp((a === 'summon' ? 1 : 0) + Math.min(s.subagents || 0, 1) * 0.7, 0, 1),
+    summonGlow: clamp((a === 'summon' ? 1 : 0) + Math.min((s.subagents || 0) + (s.kids || []).length, 1) * 0.7, 0, 1),
     portal: a === 'magic' ? 1 : (s.counts && s.counts.tools ? 0.15 : 0.05),
   };
   drawIsland(r, t);
@@ -995,44 +1127,77 @@ function drawRoom(r, t, dt, now) {
   const items = furniture(r, t, v);
   const st = stationFor(a, s.sub);
   const atStation = !r.walking && !st.wander;
+  const inBed = atStation && !!st.bed;
   const sitZ = atStation && st.sit ? st.sit : 0;
-  const [cx, cy] = P(r.x, r.y, sitZ);
+  const [cx, cy] = inBed ? P(8.62, 8.95, 17) : P(r.x, r.y, sitZ);
   const pose = r.walking ? 'walk' : (a === 'thinking' && now < r.letterUntil ? 'letter' : st.pose);
   const K = tierOf(s.model), cs = CS * K.size;
   const charObj = {
-    t: t + r.phase, tier: K, seed: r.phase, busy: !['idle', 'thinking', 'asking', 'arrive', 'leave'].includes(a) && !r.walking,
-    face: r.face, walking: r.walking, pose, sit: !!sitZ, glasses: !r.walking && st.glasses,
-    sleep: a === 'idle' && now - r.vsince > 40000, mouth: a === 'asking' ? 'o' : '', lookUp: a === 'thinking' || a === 'research',
+    t: t + r.phase, tier: K, seed: r.phase, busy: !['sleep', 'thinking', 'asking', 'arrive', 'leave', 'lounge', 'celebrate'].includes(a) && !r.walking,
+    face: inBed ? 1 : r.face, walking: r.walking, pose, sit: !!sitZ || inBed, glasses: !r.walking && st.glasses,
+    sleep: a === 'sleep' && inBed, mouth: a === 'asking' ? 'o' : '', lookUp: a === 'thinking' || a === 'research',
     alpha: a === 'leave' ? clamp(1 - (now - r.vsince - 2500) / 2500, 0, 1) : 1,
   };
-  items.push([r.x + r.y + 0.05, () => { ctx.save(); ctx.translate(cx, cy); ctx.scale(cs, cs); drawClaude(charObj); ctx.restore(); }]);
+  items.push([r.x + r.y + 0.05, () => {
+    ctx.save(); ctx.translate(cx, cy);
+    if (inBed) ctx.scale(CS * 0.95, CS * 0.8); else ctx.scale(cs, cs); // v posteli: zakrytý perinou po oči
+    drawClaude(charObj); ctx.restore();
+  }]);
 
-  // víly = bežiaci subagenti
-  const nf = Math.min(s.subagents || 0, 6);
-  for (let i = 0; i < nf; i++) {
-    const ang = t * 0.9 + i * TAU / nf, fx = 5 + Math.cos(ang) * 1.6, fy = 5.4 + Math.sin(ang) * 1.6;
-    const [px, py] = P(fx, fy, 30 + Math.sin(t * 2 + i) * 6);
-    items.push([fx + fy + 0.1, () => drawFairy(px, py, t, r.hue, i)]);
+  // malí Claudovia = bežiaci subagenti
+  syncKids(r, now);
+  const kidBubbles = [];
+  for (const k of r.kids.values()) {
+    updateKid(k, t, dt);
+    const [kx, ky] = P(k.x, k.y);
+    const ks = CS * KID.size;
+    const kpose = k.walking || !k.st ? 'walk' : k.st.pose;
+    const kalpha = k.gone ? clamp(1 - (now - k.gone) / 500, 0, 1) : clamp((now - k.born) / 400, 0, 1);
+    items.push([k.x + k.y + 0.04, () => {
+      ctx.save(); ctx.translate(kx, ky); ctx.scale(ks, ks);
+      drawClaude({ t: t + k.phase, tier: KID, seed: k.phase, busy: true, face: k.face, walking: k.walking, pose: kpose === 'type' ? 'type' : kpose, sit: false, glasses: false, sleep: false, mouth: '', alpha: kalpha });
+      ctx.restore();
+    }]);
+    if (!k.walking && k.data && k.data.icon && !k.gone) kidBubbles.push([kx, ky - 5 * PH * ks - 6, k.data.act === 'bash' ? (BASH_ICON[k.data.sub] || '💻') : k.data.icon]);
   }
   items.sort((p, q) => p[0] - q[0]);
   for (const [, fn] of items) fn();
 
+  // zhasnuté svetlá, keď spí v posteli
+  r.dark += ((a === 'sleep' && inBed ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
+  if (r.dark > 0.01) poly([P(-0.4, -0.4, WH + 6), P(N, -0.4, WH + 6), P(N, -0.4, 0), P(N, N, 0), P(-0.4, N, 0), P(-0.4, N, WH + 6)], `rgba(12,10,46,${0.6 * r.dark})`);
+
   // svetlá (aditívne)
   ctx.globalCompositeOperation = 'lighter';
-  const lamp = 0.18 + 0.5 * NIGHT;
-  const [lx, ly] = P(8.7, 5.35, 30); glow(lx, ly, 70, '#ffc874', lamp * (a === 'idle' ? 1 : 0.6));
+  const lit = 1 - 0.9 * r.dark, lamp = (0.18 + 0.5 * NIGHT) * lit;
+  const [lx, ly] = P(8.7, 5.35, 30); glow(lx, ly, 70, '#ffc874', lamp * (a === 'lounge' ? 1 : 0.6));
   const [sx, sy] = P(0, 1.6, 86); glow(sx, sy, 45, '#ffd890', lamp * 0.7);
-  const [mx, my] = P(0.4, 5.3, 64); glow(mx, my, 40, '#7fc8ff', a === 'coding' ? 0.45 : 0.12);
+  const [mx, my] = P(0.4, 5.3, 64); glow(mx, my, 40, '#7fc8ff', (a === 'coding' ? 0.45 : 0.12) * lit);
+  const [tx2, ty2] = P(0.98, 8.5, 56); glow(tx2, ty2, 34, '#5dff9a', (a === 'bash' ? 0.4 : 0.08) * lit);
   const [qx, qy] = P(9.1, 0, 40); glow(qx, qy, 50, '#b48cff', 0.15 + v.portal * 0.4);
+  if (r.dark > 0.01) { const [wx, wy] = P(3.7, 0, 70); glow(wx, wy, 46, '#9fb4ff', 0.3 * r.dark); const [bx, by] = P(8.6, 8.4, 24); glow(bx, by, 40, '#8fa0ff', 0.14 * r.dark); }
   for (const [x, y] of [[-M + 0.35, N + M - 0.35], [N + M - 0.35, N + M - 0.35], [N + M - 0.35, -M + 0.35]]) { const [gx, gy] = P(x, y, 29); glow(gx, gy, 22, '#ffd36b', 0.1 + 0.3 * NIGHT); }
   ctx.globalCompositeOperation = 'source-over';
 
-  // efekty, bublina, holubica
-  const head = [cx, cy - (charTop(K) + (K.lvl >= 4 && !charObj.sit ? 7 : 0) + 4) * cs];
-  emitters(r, t, dt, now, v, [cx, cy - 13 * cs], K);
+  // chrobák pri chybe
+  if (r.bug) {
+    const k = (now - r.bug.t0) / 1000;
+    if (k > 4) r.bug = null;
+    else { const ang = k * 2.4; const [bx, by] = P(r.x + Math.cos(ang) * 0.75, r.y + Math.sin(ang) * 0.75); ctx.globalAlpha = clamp(4 - k, 0, 1); drawBugAt(bx, by, t); ctx.globalAlpha = 1; }
+  }
+
+  // efekty, bublina, holubica, lietadielko/raketa
+  const head = inBed ? [cx + 14, cy - charTop(K) * CS * 0.8 - 2] : [cx, cy - (charTop(K) + (K.lvl >= 4 && !charObj.sit ? 7 : 0) + 4) * cs - (pose === 'cheer' ? 6 : 0)];
+  emitters(r, t, dt, now, v, [cx, cy - 13 * cs], K, head);
   drawParticles(r, dt);
+  r.flyers = r.flyers.filter((f) => drawFlyer(f, now, t));
   if (!r.walking || a === 'asking') drawBubble(r, v, head[0], head[1], t, now);
-  if (a !== 'leave') drawEffortGauge(head[0] + 16, head[1] - 4, s.effort, t, a === 'thinking');
+  if (a !== 'leave' && a !== 'sleep') drawEffortGauge(head[0] + 16, head[1] - 4, s.effort, t, a === 'thinking');
+  for (const [bx, by, ic] of kidBubbles) {
+    ctx.fillStyle = 'rgba(255,255,255,.92)'; rrect(bx - 7, by - 13, 14, 12, 5); ctx.fill();
+    ctx.font = '8px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(ic, bx, by - 7); ctx.textBaseline = 'alphabetic';
+  }
   if (r.bird) {
     const b = r.bird, k = (now - b.t0) / 1000;
     const win = P(3.7, 0, 72), hand = [cx + 12 * cs * r.face, cy - 30 * cs];
@@ -1061,11 +1226,13 @@ function sync(now) {
     let r = rooms.get(s.key);
     if (!r) { r = createRoom(s); rooms.set(s.key, r); r.born = now; for (let k = 0; k < 18; k++) emit(r, { type: 'spark', x: P(r.x, r.y)[0] + (Math.random() - 0.5) * 30, y: P(r.x, r.y)[1] - 20 - Math.random() * 30, vx: (Math.random() - 0.5) * 40, vy: -Math.random() * 30, life: 1.2, size: 2.5, color: '#fff3a0' }); }
     r.data = s;
+    if (s.err && s.err !== r.lastErr) { if (r.lastErr || r.seq >= 0) r.bug = { t0: now }; r.lastErr = s.err; }
     if (s.seq !== r.seq) {
       const prevAct = r.lastAct;
       r.seq = s.seq; r.recvAt = now; r.lastAct = s.act;
       if (s.act === 'thinking' && s.sub === 'prompt' && prevAct !== undefined) { r.bird = { t0: now }; r.letterUntil = now + 4500; }
       if (s.act === 'magic' && s.sub === 'mail') r.bird = { t0: now - 1900 };
+      if (s.act === 'bash' && s.phase === 'pre' && (s.sub === 'push' || s.sub === 'deploy') && prevAct !== undefined) r.flyers.push({ type: s.sub === 'push' ? 'plane' : 'rocket', t0: now + 900 });
     }
   }
   for (const [k, r] of rooms) {
@@ -1096,20 +1263,24 @@ function setConn(ok) {
 
 // Ukážka: vymyslení agenti, ktorí striedajú činnosti.
 const DEMO_STEPS = [
-  ['coding', 'edit', '✏️', 'Upravuje kód', 'src/components/Cart.tsx'], ['coding', 'write', '📝', 'Píše nový súbor', 'utils/format.ts'],
-  ['reading', '', '📖', 'Číta súbor', 'README.md'], ['searching', 'grep', '🔎', 'Hľadá v kóde', 'useEffect\\('],
+  ['coding', 'edit', '✏️', 'Upravuje kód', 'src/components/Cart.tsx'], ['coding', 'docs', '🪶', 'Píše dokumentáciu', 'README.md'],
+  ['reading', '', '📖', 'Číta súbor', 'src/api/routes.ts'], ['searching', 'grep', '🔎', 'Hľadá v kóde', 'useEffect\\('],
+  ['viewing', '', '🖼️', 'Prezerá obrázok / PDF', 'mockup.png'],
   ['research', 'search', '🔭', 'Robí research na webe', 'najlepšie praktiky pre SSE v Node'], ['research', 'fetch', '🌐', 'Číta webovú stránku', 'developer.mozilla.org'],
-  ['bash', 'test', '🧪', 'Spúšťa testy', 'npm test'], ['bash', 'git', '🌿', 'Pracuje s gitom', 'git commit -m "fix košíka"'],
-  ['bash', 'install', '📦', 'Inštaluje balíčky', 'npm install zod'], ['bash', 'build', '🔨', 'Builduje projekt', 'npm run build'],
+  ['bash', 'test', '🧪', 'Spúšťa testy', 'npm test'], ['bash', 'git', '🌿', 'Pracuje s gitom', 'git commit -m "fix"'],
+  ['bash', 'push', '🛫', 'Posiela zmeny na git (push)', 'git push'], ['bash', 'deploy', '🚀', 'Nasadzuje (deploy)', 'vercel deploy'],
+  ['bash', 'install', '📦', 'Inštaluje balíčky', 'npm install zod'], ['bash', 'build', '⚙️', 'Builduje projekt', 'npm run build'],
+  ['bash', 'db', '🗄️', 'Pracuje s databázou', 'psql -c "select…"'], ['bash', 'lint', '✨', 'Upratuje kód (lint/format)', 'ruff check .'],
+  ['bash', 'watch', '⏳', 'Sleduje beh na pozadí', 'trénovanie modelu'], ['bash', 'script', '▶️', 'Spúšťa skript', 'python train.py'],
   ['planning', 'todo', '📋', 'Plánuje úlohy', ''], ['magic', 'mcp', '🔮', 'Kúzli cez MCP: github', 'create_pull_request'],
-  ['summon', '', '🧚', 'Posiela pomocníka (subagent)', 'Preskúmaj API endpointy'], ['asking', 'question', '❓', 'Pýta sa ťa otázku', 'Ktorú databázu chceš použiť?'],
+  ['summon', '', '🐣', 'Posiela malého Clauda (subagent)', 'Preskúmaj API endpointy'], ['asking', 'question', '❓', 'Pýta sa ťa otázku', 'Ktorú databázu chceš použiť?'],
   ['thinking', 'prompt', '💌', 'Dostal od teba úlohu', 'Pridaj do košíka zľavové kupóny'], ['compact', '', '🧹', 'Upratuje si pamäť (kompaktovanie)', ''],
-  ['idle', 'done', '☕', 'Hotovo – oddychuje', ''], ['magic', 'mail', '🕊️', 'Posiela správu inému agentovi', 'tester'],
+  ['idle', 'done', '💤', 'Hotovo – ide spať', ''], ['magic', 'mail', '🕊️', 'Posiela správu inému agentovi', 'tester'],
 ];
 const DEMO_TODOS = ['Navrhnúť schému', 'Pridať API endpoint', 'Napísať testy', 'Opraviť košík', 'Aktualizovať README', 'Deploy na staging'];
 function demoTick(now) {
   for (const s of demoSessions) {
-    if (params.get('act')) { if (s.act !== params.get('act')) { const st = DEMO_STEPS.find((x) => x[0] === params.get('act')); [s.act, s.sub, s.icon, s.text, s.detail] = st; s.seq++; } continue; }
+    if (params.get('act')) { if (s.act !== params.get('act') || (params.get('sub') && s.sub !== params.get('sub'))) { const st = DEMO_STEPS.find((x) => x[0] === params.get('act') && (!params.get('sub') || x[1] === params.get('sub'))); [s.act, s.sub, s.icon, s.text, s.detail] = st; s.seq++; } if (params.get('kids')) { s.subagents = +params.get('kids'); if (!s.kids.length) s.kids = ['reading', 'searching', 'bash', 'coding'].slice(0, s.subagents).map((a, i) => { const ks = DEMO_STEPS.find((x) => x[0] === a); return { id: 'k' + i, act: ks[0], sub: ks[1], icon: ks[2], text: ks[3], detail: ks[4] }; }); } continue; }
     if (now < s._next) continue;
     s._next = now + 2600 + Math.random() * 3500;
     if (s.phase === 'pre' && Math.random() < 0.3) { s.phase = 'post'; s.seq++; continue; }
@@ -1117,8 +1288,15 @@ function demoTick(now) {
     [s.act, s.sub, s.icon, s.text, s.detail] = st;
     s.phase = 'pre'; s.seq++; s.lastAt = Date.now(); s.counts.tools++;
     if (st[0] === 'coding') { s.counts.edits++; s.files++; }
-    if (st[0] === 'summon') { s.subagents = Math.min(4, s.subagents + 1 + Math.floor(Math.random() * 2)); s.helper = '🔎 Hľadá v kóde: routes/*.ts'; }
-    else if (Math.random() < 0.25) { s.subagents = 0; s.helper = ''; }
+    if (st[0] === 'summon') { s.subagents = Math.min(4, s.subagents + 1 + Math.floor(Math.random() * 2)); }
+    else if (Math.random() < 0.2 || st[0] === 'idle') { s.subagents = 0; }
+    s.kids = Array.from({ length: s.subagents }, (_, i) => {
+      const old = (s.kids || [])[i];
+      if (old && Math.random() < 0.6) return old;
+      const ks = DEMO_STEPS.filter((x) => ['reading', 'searching', 'coding', 'bash', 'research', 'viewing'].includes(x[0]))[Math.floor(Math.random() * 13)];
+      return { id: 'demo-kid-' + i + '-' + s.seq, act: ks[0], sub: ks[1], icon: ks[2], text: ks[3], detail: ks[4] };
+    });
+    if (Math.random() < 0.08 && st[0] !== 'idle') s.err = Date.now();
     if (st[0] === 'planning') { const done = Math.floor(Math.random() * 4); s.todos = DEMO_TODOS.map((x, i) => ({ text: x, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending' })); }
     s.history.unshift({ t: Date.now(), icon: st[2], text: st[4] ? `${st[3]}: ${st[4]}` : st[3] });
     s.history.length = Math.min(s.history.length, 8);
@@ -1132,7 +1310,7 @@ function startDemo() {
     let model = [{ family: 'fable', label: 'Fable 5.2' }, { family: 'opus', label: 'Opus 5.5' }, { family: 'sonnet', label: 'Sonnet 5.5' }, { family: 'haiku', label: 'Haiku 5.5' }][i];
     if (params.get('model')) model = { family: params.get('model'), label: params.get('model') }; // ?model=opus – testovanie
     const effort = params.get('effort') || ['max', 'high', 'medium', 'low'][i];
-    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projekty/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, helper: i === 2 ? '📖 Číta súbor: data/loader.py' : '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
+    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projekty/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Číta súbor', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Hľadá v kóde', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
   });
 }
 
@@ -1183,17 +1361,19 @@ function updateCards(lay, now) {
     const va = r.vact;
     let icon = d.icon, text = d.text, detail = d.detail;
     if (va === 'thinking' && d.act !== 'thinking') { icon = '💭'; text = 'Premýšľa, čo ďalej'; detail = `naposledy: ${d.text}${d.detail ? ' · ' + d.detail : ''}`; }
-    if (va === 'idle' && d.act === 'arrive') { icon = '☕'; text = 'Čaká na prvú úlohu'; }
-    if (va === 'idle' && now - r.vsince > 40000) text = 'Zaspal v kresle – čaká na teba';
+    if (va === 'lounge') { icon = '📖'; text = 'Čaká na prvú úlohu (číta si v kresle)'; }
+    if (va === 'celebrate') { icon = '🎉'; text = 'Hotovo!'; }
+    if (va === 'sleep') { icon = '💤'; text = d.sub === 'waiting' ? 'Spí a čaká na teba' : 'Hotovo – spí v posteli'; detail = 'pošli mu novú úlohu a zobudí sa'; }
+    if (r.bug && now - r.bug.t0 < 3500) { icon = '🐛'; text = 'Narazil na chybu'; }
     const done = (d.todos || []).filter((x) => x.status === 'completed').length;
     const meta = [
       d.model ? `${['', '🌱', '🧡', '🕶️', '🔥'][tierOf(d.model).lvl]} ${d.model.label}` : '', d.effort ? `🧠 reasoning: ${d.effort}` : '', `⏱ ${fmtDur(Date.now() - d.startedAt)}`, `🔧 ${d.counts.tools} nástrojov`, d.files ? `📄 ${d.files} súborov` : '',
-      d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '', d.subagents ? `🧚 ${d.subagents} pomocníci` : '',
+      d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '', r.kids.size ? `🐣 ${r.kids.size} ${r.kids.size === 1 ? 'malý Claude' : 'malí Claudovia'}` : '',
     ].filter(Boolean);
     const showLog = s > 0.62;
     const html = `<div class="act"><span class="ic">${esc(icon)}</span><span>${esc(text)}</span></div>`
       + `<div class="detail">${esc(detail)}</div>`
-      + (d.helper && d.subagents ? `<div class="helper">🧚 ${esc(d.helper)}</div>` : '')
+      + ((d.kids || []).length ? `<div class="helper">🐣 ${esc(d.kids.slice(0, 2).map((k) => `${k.icon} ${k.text}${k.detail ? ': ' + k.detail : ''}`).join(' · '))}</div>` : '')
       + `<div class="meta">${meta.map((m) => `<b>${esc(m)}</b>`).join('')}</div>`
       + (showLog ? `<ul class="log">${d.history.slice(1, 4).map((h) => `<li><time>${fmtTime(h.t)}</time>${esc(h.icon)} ${esc(h.text)}</li>`).join('')}</ul>` : '');
     const K = tierOf(d.model);
