@@ -33,6 +33,33 @@ const LEVEL: Record<Name, number> = {
 const CUE_GAP_MS = 1200;
 // Loops follow their target loudness with this time constant, in seconds.
 const FADE = 0.6;
+// MP3 encoder priming and padding trimmed from each end, and equal-power cross-fade length, in seconds.
+const LOOP_PAD_S = 0.08;
+const LOOP_FADE_S = 2;
+
+export function crossfadeLoop(src: Float32Array, sampleRate: number): Float32Array {
+  const pad = Math.min(Math.floor(sampleRate * LOOP_PAD_S), Math.floor(src.length * 0.05));
+  const usable = src.length - pad * 2;
+  const fade = Math.min(Math.floor(sampleRate * LOOP_FADE_S), Math.floor(usable / 4));
+  const length = usable - fade;
+  if (length <= 0 || fade <= 0) return src.slice();
+  const out = new Float32Array(length);
+  for (let i = 0; i < fade; i++) {
+    const t = (i / fade) * Math.PI * 0.5;
+    out[i] = (src[pad + i] ?? 0) * Math.sin(t) + (src[pad + length + i] ?? 0) * Math.cos(t);
+  }
+  out.set(src.subarray(pad + fade, pad + length), fade);
+  return out;
+}
+
+function seamlessLoop(ctx: AudioContext, raw: AudioBuffer): AudioBuffer {
+  const first = crossfadeLoop(raw.getChannelData(0), raw.sampleRate);
+  const out = ctx.createBuffer(raw.numberOfChannels, first.length, raw.sampleRate);
+  out.getChannelData(0).set(first);
+  for (let ch = 1; ch < raw.numberOfChannels; ch++)
+    out.getChannelData(ch).set(crossfadeLoop(raw.getChannelData(ch), raw.sampleRate));
+  return out;
+}
 
 // Who types at a computer: code, docs and every command except watching a job and stopping one.
 const typing = (a: Office['activity']): boolean =>
@@ -96,7 +123,7 @@ export function createSound(): Sound {
     gain.gain.value = 0;
     gain.connect(master);
     const source = ctx.createBufferSource();
-    source.buffer = buffer;
+    source.buffer = seamlessLoop(ctx, buffer);
     source.loop = true;
     source.connect(gain);
     source.start();
