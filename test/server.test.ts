@@ -31,6 +31,24 @@ function post(body: string, headers: Record<string, string>): Promise<number> {
   });
 }
 
+function readSnapshot(): Promise<Village> {
+  return new Promise<Village>((resolve, reject) => {
+    const req = http.get({ port, path: '/events', headers: { Host: `localhost:${port}` } }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => {
+        text += chunk;
+        const data = text.split('\n').find((line) => line.startsWith('data: '));
+        if (data && text.includes('\n\n', text.indexOf(data))) {
+          req.destroy();
+          resolve(JSON.parse(data.slice('data: '.length)));
+        }
+      });
+    });
+    req.on('error', reject);
+  });
+}
+
 test('POST /hook answers by host, content type and payload', async () => {
   const host = `127.0.0.1:${port}`;
   const json = 'application/json';
@@ -52,20 +70,19 @@ test('GET /events sends a snapshot with the office of a posted SessionStart', as
   const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' };
   assert.equal(await post(JSON.stringify(start), headers), 204);
 
-  const snapshot = await new Promise<Village>((resolve, reject) => {
-    const req = http.get({ port, path: '/events', headers: { Host: `localhost:${port}` } }, (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk: string) => {
-        text += chunk;
-        const data = text.split('\n').find((line) => line.startsWith('data: '));
-        if (data && text.includes('\n\n', text.indexOf(data))) {
-          req.destroy();
-          resolve(JSON.parse(data.slice('data: '.length)));
-        }
-      });
-    });
-    req.on('error', reject);
-  });
+  const snapshot = await readSnapshot();
   assert.ok(snapshot.offices.some((office) => office.cwd === '/tmp/garden'));
+});
+
+test('an office without a hook model takes it from the transcript once the transcript has one', async () => {
+  const transcript = path.join(process.env.CLAUDE_CONFIG_DIR ?? '', 's3.jsonl');
+  await fs.writeFile(transcript, '{"type":"user"}\n');
+  const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' };
+  const event = { session_id: 's3', cwd: '/tmp/orchard', transcript_path: transcript };
+  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'UserPromptSubmit' }), headers), 204);
+  await fs.appendFile(transcript, '{"message":{"model":"claude-opus-5-5"}}\n');
+  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'Stop' }), headers), 204);
+
+  const office = (await readSnapshot()).offices.find((item) => item.cwd === '/tmp/orchard');
+  assert.equal(office?.model, 'claude-opus-5-5');
 });

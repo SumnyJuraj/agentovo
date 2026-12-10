@@ -114,7 +114,7 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
   let sentOffices = '';
   let broadcastTimer: NodeJS.Timeout | undefined;
   let allowedHosts = new Set<string>();
-  // Session ids whose model came from a hook, or whose transcript was asked for it.
+  // Session ids whose model came from a hook, or whose transcript gave it or is being read for it.
   const modelSource = new Map<string, 'hook' | 'transcript'>();
 
   function broadcastSoon(): void {
@@ -128,8 +128,8 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     }, broadcastDelay);
   }
 
-  // Applies the transcript's model before the session's first event that brings none, so offices
-  // that started before the server get their look.
+  // Applies the transcript's model before a session's events that bring none, so offices that started before
+  // the server get their look. A transcript gets its first model with the first answer, so an empty tail is read again.
   async function learnModel(event: HookEvent): Promise<void> {
     const sessionId = event.session_id;
     if (event.model || event.to_model) {
@@ -139,7 +139,11 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     if (!event.transcript_path || modelSource.has(sessionId)) return;
     modelSource.set(sessionId, 'transcript');
     const model = await lastModel(event.transcript_path);
-    if (!model || modelSource.get(sessionId) !== 'transcript') return;
+    if (modelSource.get(sessionId) !== 'transcript') return;
+    if (!model) {
+      modelSource.delete(sessionId);
+      return;
+    }
     const modelEvent: HookEvent = { session_id: sessionId, hook_event_name: 'PostModelSwitch', to_model: model };
     if (event.cwd) modelEvent.cwd = event.cwd;
     applyEvent(state, modelEvent, Date.now(), registry.lookup(sessionId));
