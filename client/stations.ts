@@ -3,21 +3,25 @@ import { P } from './scene/iso.ts';
 
 export type Pose =
   | 'walk'
+  | 'still'
   | 'type'
+  | 'tap'
   | 'book'
   | 'letter'
   | 'magnify'
   | 'telescope'
-  | 'hammer'
   | 'chalk'
+  | 'look'
+  | 'point'
   | 'wand'
   | 'wave'
-  | 'tea'
+  | 'cheer'
   | 'chin'
   | 'broom';
 
 // A place in the room in tile units. `face` 1 looks to the right wall, -1 to the left wall.
-// `sit` is the seat height in pixels; `wander` walks around the room.
+// `sit` is the seat height in pixels; `wander` walks around the room; `bed` lies down in the bed;
+// `back` turns the character's back to the viewer, as at the computer.
 // `side` is a second spot next to it, where a helper stands when the first is held.
 export type Station = {
   x: number;
@@ -28,17 +32,22 @@ export type Station = {
   sit?: number;
   glasses?: boolean;
   wander?: boolean;
+  bed?: boolean;
+  back?: boolean;
 };
+
+// The one computer, on the desk: code and commands are typed there.
+const PC: Station = { x: 2.45, y: 5.3, side: [3.8, 4.0], face: -1, pose: 'type', sit: 24, back: true };
 
 const ST: Record<ActivityKind, Station> = {
   arrive: { x: 4.6, y: 6.4, side: [5.8, 5.0], face: 1, pose: 'wave' },
-  idle: { x: 7.6, y: 6.75, side: [6.2, 8.0], face: -1, pose: 'tea', sit: 19 },
+  idle: { x: 8.62, y: 9.25, side: [9.3, 7.2], face: 1, pose: 'still', bed: true },
   thinking: { x: 4.6, y: 6.2, side: [5.8, 4.8], face: 1, pose: 'chin' },
-  coding: { x: 2.2, y: 5.3, side: [3.6, 4.0], face: -1, pose: 'type', sit: 26 },
+  coding: PC,
   reading: { x: 1.75, y: 1.8, side: [3.2, 0.6], face: -1, pose: 'book', glasses: true },
   searching: { x: 1.8, y: 2.2, side: [4.2, 2.8], face: -1, pose: 'magnify', glasses: true },
   web: { x: 3.35, y: 2.2, side: [4.8, 1.0], face: 1, pose: 'telescope', glasses: true },
-  terminal: { x: 2.05, y: 8.5, side: [3.2, 7.0], face: -1, pose: 'hammer' },
+  terminal: PC,
   planning: { x: 6.4, y: 1.6, side: [5.0, 2.8], face: 1, pose: 'chalk' },
   magic: { x: 8.4, y: 1.9, side: [7.0, 3.2], face: 1, pose: 'wand' },
   mail: { x: 3.7, y: 1.5, side: [2.4, 2.8], face: 1, pose: 'letter' },
@@ -48,11 +57,21 @@ const ST: Record<ActivityKind, Station> = {
   leave: { x: 6.2, y: 9.6, side: [7.4, 8.2], face: 1, pose: 'wave' },
 };
 
-const GLOBE: Station = { x: 2.5, y: 2.1, side: [1.2, 3.4], face: 1, pose: 'magnify', glasses: true };
+// Variants that act elsewhere or in another pose than their kind. `idle/lounge` waits for the first task and
+// `idle/celebrate` cheers for a finished turn; the client derives both from the time (see `rooms.ts`).
+const VARIANTS: Record<string, Station> = {
+  'web/fetch': { x: 2.5, y: 2.1, side: [1.2, 3.4], face: 1, pose: 'magnify', glasses: true },
+  'reading/image': { x: 9.0, y: 4.75, side: [7.1, 5.5], face: 1, pose: 'magnify', glasses: true },
+  'terminal/watch': { ...PC, pose: 'still' },
+  'terminal/stop': { ...PC, pose: 'tap' },
+  'planning/read': { ...ST.planning, pose: 'look' },
+  'asking/plan': { ...ST.planning, pose: 'point' },
+  'idle/lounge': { x: 7.6, y: 6.75, side: [6.2, 8.0], face: -1, pose: 'book', sit: 19 },
+  'idle/celebrate': { x: 4.8, y: 6.2, side: [6.1, 4.9], face: 1, pose: 'cheer' },
+};
 
 export function stationFor(a: Pick<Activity, 'kind' | 'variant'>): Station {
-  if (a.kind === 'web' && a.variant === 'fetch') return GLOBE;
-  return ST[a.kind];
+  return VARIANTS[`${a.kind}/${a.variant}`] ?? ST[a.kind];
 }
 
 // Where a character stands: tile position, facing, and the seat height in pixels (0 stands).
@@ -64,10 +83,10 @@ const WAIT: [number, number][] = [
   [6.6, 4.2],
   [3.4, 6.4],
   [5.6, 7.4],
-  [8.0, 8.4],
+  [6.5, 6.9],
   [3.4, 8.6],
   [5.2, 2.6],
-  [9.0, 4.2],
+  [7.8, 3.9],
   [9.2, 7.2],
   [7.0, 9.4],
   [2.6, 6.6],

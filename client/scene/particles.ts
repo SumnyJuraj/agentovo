@@ -81,7 +81,7 @@ export function drawParticles(g: Ctx, fx: Fx, dt: number): void {
         g.save();
         g.translate(p.x, p.y);
         g.rotate(p.age * 3 + p.size);
-        g.fillStyle = rgba('#fffaf0', a);
+        g.fillStyle = rgba(p.color, a);
         g.fillRect(-3, -2, 6, 4);
         g.restore();
         break;
@@ -90,6 +90,19 @@ export function drawParticles(g: Ctx, fx: Fx, dt: number): void {
 }
 
 const GLYPHS = ['{ }', '</>', '=>', '( )', ';', '#', 'fn', '01', '[ ]', '::', '&&', '++', 'λ', '✓'];
+const PROSE = ['Aa', '¶', '—', '“ ”', '§'];
+// What floats up from the terminal per command class; watching and stopping show nothing.
+const TERMINAL_SIGNS: Record<string, string[]> = {
+  test: ['✓'],
+  lint: ['✓'],
+  db: ['▦'],
+  push: ['↑'],
+  deploy: ['↑'],
+  git: ['⎇', '*'],
+  watch: [],
+  stop: [],
+};
+const COMMAND_SIGNS = ['$', '>_', '{}', '01', '|'];
 
 const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
@@ -120,6 +133,19 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
   if (e.tier === 3 && every(fx, 'ember', dt, 0.4)) {
     emit(fx, { type: 'spark', x: hx + (r() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   }
+  if (e.act.kind === 'idle' && e.act.variant === 'celebrate' && every(fx, 'confetti', dt, 0.05)) {
+    emit(fx, {
+      type: 'paper',
+      x: hx + (r() - 0.5) * 30,
+      y: hy - 30,
+      vx: (r() - 0.5) * 70,
+      vy: -40 - r() * 30,
+      grav: 120,
+      life: 1.6,
+      size: r() * 3,
+      color: hsl(r() * 360, 85, 65),
+    });
+  }
   if (e.tier === 1 && every(fx, 'petal', dt, 1.6)) {
     emit(fx, {
       type: 'text',
@@ -137,7 +163,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
   const { kind, variant } = e.act;
   if (kind === 'coding' && every(fx, 'glyph', dt, 0.28)) {
     const [mx, my] = P(0.3, 5.3, 86);
-    const text = pick(GLYPHS) ?? '{ }';
+    const text = pick(variant === 'docs' ? PROSE : GLYPHS) ?? '';
     emit(fx, {
       type: 'text',
       text,
@@ -150,7 +176,18 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color: hsl(r() * 360, 75, 72),
     });
   }
-  if ((kind === 'reading' || kind === 'searching') && every(fx, 'read', dt, 0.45)) {
+  if (kind === 'reading' && variant === 'image' && every(fx, 'view', dt, 0.3)) {
+    const [ex, ey] = P(9.3, 3.75, 34);
+    emit(fx, {
+      type: 'spark',
+      x: ex + (r() - 0.5) * 16,
+      y: ey - r() * 16,
+      vy: -10,
+      life: 1.2,
+      size: 1.8,
+      color: hsl(r() * 360, 80, 75),
+    });
+  } else if ((kind === 'reading' || kind === 'searching') && every(fx, 'read', dt, 0.45)) {
     const search = kind === 'searching';
     const text = pick([...'abcxyz?']) ?? '?';
     emit(fx, {
@@ -179,34 +216,21 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color,
     });
   }
-  if (kind === 'terminal') {
-    if (every(fx, 'steam', dt, 0.32)) {
-      const [sx, sy] = P(0.4, 7.85, 104);
+  if (kind === 'terminal' && every(fx, 'term', dt, 0.45)) {
+    const [sx, sy] = P(0.3, 5.3, 86);
+    const text = pick(TERMINAL_SIGNS[variant] ?? COMMAND_SIGNS);
+    if (text) {
       emit(fx, {
-        type: 'puff',
-        x: sx,
+        type: 'text',
+        text,
+        x: sx + r() * 10,
         y: sy,
-        vx: 4 + r() * 4,
-        vy: -14,
-        life: 2.2,
-        size: 4 + r() * 2,
-        color: '#ffffff',
+        vx: 4 + r() * 6,
+        vy: -14 - r() * 6,
+        life: 2,
+        size: 7,
+        color: '#7dffa8',
       });
-    }
-    if (every(fx, 'hit', dt, 0.7)) {
-      for (let k = 0; k < 4; k++) {
-        emit(fx, {
-          type: 'spark',
-          x: hx - 14 * (e.face < 0 ? 1 : -1),
-          y: hy + 14,
-          vx: (r() - 0.5) * 50,
-          vy: -30 - r() * 20,
-          grav: 90,
-          life: 0.6,
-          size: 1.6,
-          color: '#ffd36b',
-        });
-      }
     }
   }
   if (kind === 'planning' && every(fx, 'chalk', dt, 0.3)) {
@@ -241,32 +265,18 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
     const [cx, cy] = P(5 + Math.cos(ang) * 1.75, 5.4 + Math.sin(ang) * 1.75);
     emit(fx, { type: 'spark', x: cx, y: cy, vy: -20 - r() * 10, life: 1.5, size: 1.6, color: '#d7b8ff' });
   }
-  if (kind === 'idle') {
-    if (every(fx, 'tea', dt, 0.6)) {
-      emit(fx, {
-        type: 'puff',
-        x: hx + 10 * e.face,
-        y: hy + 14,
-        vx: 2,
-        vy: -9,
-        life: 1.6,
-        size: 1.6,
-        color: '#ffffff',
-      });
-    }
-    if (e.asleep && every(fx, 'z', dt, 1.1)) {
-      emit(fx, {
-        type: 'text',
-        text: 'z',
-        x: hx + 8,
-        y: hy - 14,
-        vx: 9,
-        vy: -12,
-        life: 2.4,
-        size: 8 + r() * 4,
-        color: '#9fb4ff',
-      });
-    }
+  if (e.asleep && every(fx, 'z', dt, 0.9)) {
+    emit(fx, {
+      type: 'text',
+      text: 'Z',
+      x: hx + 8,
+      y: hy - 14,
+      vx: 8,
+      vy: -11,
+      life: 2.6,
+      size: 7 + r() * 4,
+      color: '#cfd8ff',
+    });
   }
   if (kind === 'compact' && every(fx, 'dust', dt, 0.18)) {
     emit(fx, {
@@ -289,6 +299,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
         grav: 30,
         life: 1.4,
         size: r() * 3,
+        color: '#fffaf0',
       });
     }
   }

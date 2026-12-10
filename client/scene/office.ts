@@ -1,17 +1,17 @@
 import type { Layers, Room } from '../rooms.ts';
 import { stationFor } from '../stations.ts';
-import { isAsleep } from '../words.ts';
-import { bubbleFor, drawBubble } from './bubble.ts';
+import { bubbleFor, drawBubble, drawBug, ERROR_MS } from './bubble.ts';
 import { CHAR_SCALE, type Character, charTop, drawClaude } from './claude.ts';
 import { light } from './color.ts';
 import { DOVE_END, drawDove } from './dove.ts';
+import { drawFlyer, FLYER_END } from './flyer.ts';
 import { furniture } from './furniture.ts';
 import { glow } from './glow.ts';
 import { drawHelperMarks, helperItems } from './helpers.ts';
 import { drawIsland, drawIslandEdge, drawIslandGlow, drawRoots, LANTERNS } from './island.ts';
-import { type Ctx, P } from './iso.ts';
+import { type Ctx, N, P, path, WH } from './iso.ts';
 import { clamp } from './math.ts';
-import { drawParticles, emit, emitters, type Particle } from './particles.ts';
+import { drawParticles, emitters } from './particles.ts';
 import { drawFloor, drawRuneCircle, drawWalls, drawWallsLive } from './room.ts';
 import type { Sky } from './sky.ts';
 
@@ -97,31 +97,46 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   drawRuneCircle(g, t, clamp((a.kind === 'summon' ? 1 : 0) + (o.helpers.length > 0 ? 0.7 : 0), 0, 1));
   drawWallsLive(g, t, f.sky, { todos: o.todos, portal, clock: f.clock });
 
-  const items = furniture({ g, t, act: a, decor: r.decor, emit: (p: Particle) => emit(r.fx, p) });
   const st = stationFor(a);
-  const sitZ = !r.walking && !st.wander && st.sit ? st.sit : 0;
-  const [cx, cy] = P(r.x, r.y, sitZ);
+  const asleep = st.bed === true;
+  const items = furniture({
+    g,
+    t,
+    act: a,
+    detail: o.activity.detail,
+    age: (now - r.actAt) / 1000,
+    failed: wall - o.errorAt < ERROR_MS,
+    asleep,
+    decor: r.decor,
+  });
+  const atStation = !r.walking && !st.wander;
+  const inBed = atStation && asleep;
+  const sitZ = atStation && st.sit ? st.sit : 0;
+  // In bed the character lies under the duvet, up to its eyes.
+  const [cx, cy] = inBed ? P(8.62, 8.95, 17) : P(r.x, r.y, sitZ);
   const k = r.tier;
   const cs = CHAR_SCALE * k.size;
-  const asleep = isAsleep(a.kind, o.activity.since, wall);
+  const [sw, sh] = inBed ? [CHAR_SCALE * 0.95, CHAR_SCALE * 0.8] : [cs, cs];
   const ch: Character = {
     t: t + r.decor.phase,
     tier: k,
     seed: r.decor.phase,
     pose: r.walking ? 'walk' : a.kind === 'thinking' && now < r.letterUntil ? 'letter' : st.pose,
-    face: r.face,
+    face: inBed ? 1 : r.face,
     walking: r.walking,
-    sit: sitZ > 0,
+    sit: sitZ > 0 || inBed,
     glasses: !r.walking && st.glasses === true,
-    sleep: asleep,
+    sleep: inBed,
     alpha: a.kind === 'leave' ? clamp(1 - (now - r.actAt - 2500) / 2500, 0, 1) : 1,
+    age: (now - r.actAt) / 1000,
+    back: atStation && st.back === true,
   };
   items.push([
     r.x + r.y + 0.05,
     () => {
       g.save();
       g.translate(cx, cy);
-      g.scale(cs, cs);
+      g.scale(sw, sh);
       drawClaude(g, ch);
       g.restore();
     },
@@ -132,15 +147,33 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   if (built) blit(g, built.front, cachePx);
   else drawFront(g, r, f.sky);
 
+  // The lights go out while the character sleeps.
+  r.dark += ((inBed ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
+  if (r.dark > 0.01) {
+    path(g, [P(-0.4, -0.4, WH + 6), P(N, -0.4, WH + 6), P(N, -0.4), P(N, N), P(-0.4, N), P(-0.4, N, WH + 6)]);
+    g.fillStyle = `rgba(12,10,46,${0.6 * r.dark})`;
+    g.fill();
+  }
+
   // Lights.
   g.globalCompositeOperation = 'lighter';
-  const lamp = 0.18 + 0.5 * night;
+  const lit = 1 - 0.9 * r.dark;
+  const lamp = (0.18 + 0.5 * night) * lit;
   const [lx, ly] = P(8.7, 5.35, 30);
-  glow(g, lx, ly, 70, '#ffc874', lamp * (a.kind === 'idle' ? 1 : 0.6));
+  glow(g, lx, ly, 70, '#ffc874', lamp * (a.kind === 'idle' && a.variant === 'lounge' ? 1 : 0.6));
   const [sx, sy] = P(0, 1.6, 86);
   glow(g, sx, sy, 45, '#ffd890', lamp * 0.7);
   const [mx, my] = P(0.4, 5.3, 64);
-  glow(g, mx, my, 40, '#7fc8ff', a.kind === 'coding' ? 0.45 : 0.12);
+  const screen = a.kind === 'terminal' ? '#5dff9a' : '#7fc8ff';
+  glow(g, mx, my, 40, screen, (a.kind === 'coding' || a.kind === 'terminal' ? 0.45 : 0.12) * lit);
+  const [fx, fy] = P(0.72, 8.45, 38);
+  glow(g, fx, fy, 30, '#7fd8ff', (0.06 + 0.2 * night) * lit);
+  if (r.dark > 0.01) {
+    const [wx, wy] = P(3.7, 0, 70);
+    glow(g, wx, wy, 46, '#9fb4ff', 0.3 * r.dark);
+    const [bx, by] = P(8.6, 8.4, 24);
+    glow(g, bx, by, 40, '#8fa0ff', 0.14 * r.dark);
+  }
   const [qx, qy] = P(9.1, 0, 40);
   glow(g, qx, qy, 50, '#b48cff', 0.15 + portal * 0.4);
   for (const [x, y] of LANTERNS) {
@@ -149,12 +182,20 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   }
   g.globalCompositeOperation = 'source-over';
 
-  const headY = cy - (charTop(k) + (k.lvl >= 4 && !ch.sit ? 7 : 0) + 4) * cs;
-  emitters(r.fx, { act: a, walking: r.walking, face: r.face, asleep, tier: k.lvl }, dt, cx, cy - 13 * cs);
+  const headX = inBed ? cx + 14 : cx;
+  const headY = inBed ? cy - charTop(k) * sh - 2 : cy - (charTop(k) + (k.lvl >= 4 && !ch.sit ? 7 : 0) + 4) * cs;
+  const lift = inBed ? 13 * sh : 13 * cs;
+  emitters(r.fx, { act: a, walking: r.walking, face: r.face, asleep: inBed, tier: k.lvl }, dt, headX, cy - lift);
   drawParticles(g, r.fx, dt);
   drawHelperMarks(g, r, f);
+  if (wall - o.errorAt < ERROR_MS) drawBug(g, ...P(r.x, r.y), (wall - o.errorAt) / 1000, t);
   const bubble = bubbleFor(a, o.errorAt, wall);
-  if (bubble && (!r.walking || a.kind === 'asking')) drawBubble(g, bubble, cx, headY, t);
+  if (bubble && (!r.walking || a.kind === 'asking')) drawBubble(g, bubble, headX, headY, t);
+  if (r.flyer !== null) {
+    const s = (now - r.flyer.at) / 1000;
+    if (s >= FLYER_END) r.flyer = null;
+    else if (s >= 0) drawFlyer(g, r.flyer.kind, s);
+  }
   if (r.dove !== null) {
     const s = (now - r.dove) / 1000;
     if (s >= DOVE_END) r.dove = null;

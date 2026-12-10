@@ -60,11 +60,21 @@ function px(g: Ctx, x: number, y: number, w: number, h: number, color: string | 
   g.fillRect(gx(x) + dx, gy(y) + dy, w * PW, h * PH);
 }
 
-// Back and front arm rects in grid cells for a pose.
-function arms(pose: Pose, t: number, walking: boolean): [Rect, Rect] {
+// Back and front arm rects in grid cells for a pose. `age` is the seconds since the pose began.
+function arms(pose: Pose, t: number, age: number, walking: boolean): [Rect, Rect] {
   const sw = walking ? (Math.sin(t * 11) > 0 ? 0.25 : -0.25) : 0;
   const back: Rect = [1, 2 + sw, 2, 1];
   switch (pose) {
+    case 'still':
+      return [
+        [1, 2.4, 2, 1],
+        [15, 2.4, 2, 1],
+      ];
+    case 'tap':
+      return [
+        [1, 2.4, 2, 1],
+        [15, 2.4 + (age > 0.3 && age < 0.55 ? 0.35 : 0), 2, 1],
+      ];
     case 'type': {
       const a = Math.sin(t * 17) > 0 ? 0.35 : 0;
       const b = Math.sin(t * 17 + 2) > 0 ? 0.35 : 0;
@@ -75,6 +85,15 @@ function arms(pose: Pose, t: number, walking: boolean): [Rect, Rect] {
     }
     case 'wave':
       return [back, [15, -1.1 + (Math.sin(t * 9) > 0 ? 0.35 : 0), 1, 2]];
+    case 'cheer': {
+      const up = Math.sin(t * 10) > 0 ? 0.4 : 0;
+      return [
+        [2, -1.2 + up, 1, 2],
+        [15, -0.8 - up, 1, 2],
+      ];
+    }
+    case 'point':
+      return [back, [15, 0.3 + Math.sin(t * 2) * 0.1, 2.6, 1]];
     case 'magnify':
       return [back, [15, 1 + Math.sin(t * 2.6) * 0.25, 2, 1]];
     case 'telescope':
@@ -83,10 +102,6 @@ function arms(pose: Pose, t: number, walking: boolean): [Rect, Rect] {
       return [back, [15 + (Math.sin(t * 3) > 0 ? 0.6 : 0), 0.2 + Math.sin(t * 6.3) * 0.3, 2, 1]];
     case 'wand':
       return [back, [15, 0.6 + Math.sin(t * 3) * 0.2, 2, 1]];
-    case 'hammer':
-      return [back, [15, 1.4 + Math.sin(t * 9) * 0.6, 2, 1]];
-    case 'tea':
-      return [back, [15, t % 7 < 1.2 ? 1 : 2, 2, 1]];
     case 'chin':
       return [back, [15, 1.4, 1.5, 1]];
     case 'book':
@@ -129,6 +144,10 @@ export type Character = {
   glasses: boolean;
   sleep: boolean;
   alpha: number;
+  // Seconds since the pose began.
+  age: number;
+  // Seen from behind: no face.
+  back: boolean;
 };
 
 // Draws the character with its feet at the origin.
@@ -149,7 +168,8 @@ export function drawClaude(g: Ctx, o: Character): void {
   }
   if (o.face < 0) g.scale(-1, 1);
   const bob = o.walking && !hover ? -Math.abs(Math.sin(t * 11)) * 2 : 0;
-  g.translate(0, bob - hover + (o.sit ? PH * 0.6 : 0));
+  const jump = pose === 'cheer' ? -Math.abs(Math.sin(t * 8)) * 7 : 0;
+  g.translate(0, bob + jump - hover + (o.sit ? PH * 0.6 : 0));
 
   if (k.aura) {
     addGlow(
@@ -163,7 +183,7 @@ export function drawClaude(g: Ctx, o: Character): void {
   }
   if (k.lvl >= 3) cape(g, t, o.walking, k);
 
-  const [ab, af] = arms(pose, t, o.walking);
+  const [ab, af] = arms(pose, t, o.age, o.walking);
   // Legs: pairs alternate while walking, and sway while hovering.
   const legs = LEGS.map((x, i): Rect => {
     let lift = 0;
@@ -178,7 +198,7 @@ export function drawClaude(g: Ctx, o: Character): void {
   const edges: Rect[] = [[3, 0, 12, 1], ab, af];
   for (const [x, y, w] of edges) px(g, x, y, w, 0.16, top);
   const blink = o.sleep || (t + o.seed) % 4.2 < 0.12;
-  for (const [ex, ey] of EYES) {
+  for (const [ex, ey] of o.back ? [] : EYES) {
     if (k.lvl >= 4 && !o.sleep) {
       addGlow(g, gx(ex + 0.5), gy(ey + 0.5), 10, '#ffb347', 0.8);
       px(g, ex, ey, 1, 1, '#fff2b0');
@@ -197,10 +217,12 @@ export function drawClaude(g: Ctx, o: Character): void {
     px(g, 8.75, -0.9, 0.5, 0.9, T('#4f9a3c'));
     px(g, 7.4 + sw, -1.3, 1.4, 0.45, T('#7ccf5a'));
     px(g, 9.2 + sw, -1.55, 1.4, 0.45, T('#7ccf5a'));
-    px(g, 3.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)');
-    px(g, 13.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)');
+    if (!o.back) {
+      px(g, 3.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)');
+      px(g, 13.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)');
+    }
   }
-  if (k.lvl === 3 && !o.sleep) {
+  if (k.lvl === 3 && !o.sleep && !o.back) {
     // Pixel sunglasses.
     px(g, 4, 0.85, 10, 0.18, '#120c16');
     px(g, 4.3, 0.85, 2.4, 0.95, '#120c16');
@@ -231,7 +253,7 @@ export function drawClaude(g: Ctx, o: Character): void {
     }
     g.globalCompositeOperation = 'source-over';
   }
-  if (o.glasses && k.lvl <= 2) {
+  if (o.glasses && k.lvl <= 2 && !o.back) {
     // Reading glasses.
     g.strokeStyle = '#6b3f1f';
     g.lineWidth = 0.9;
@@ -288,20 +310,6 @@ function prop(g: Ctx, pose: Pose, [x, y]: [number, number], t: number): void {
     g.beginPath();
     g.arc(x + 5.5, y - 10.5, 1.3, 0, TAU);
     g.fill();
-  } else if (pose === 'hammer') {
-    g.save();
-    g.translate(x, y);
-    g.rotate(Math.sin(t * 9) * 0.7 - 0.4);
-    g.strokeStyle = '#8a5a2b';
-    g.lineWidth = 2;
-    g.beginPath();
-    g.moveTo(0, 2);
-    g.lineTo(0, -11);
-    g.stroke();
-    g.fillStyle = '#9aa3b5';
-    rrect(g, -4, -14, 8, 4, 1);
-    g.fill();
-    g.restore();
   } else if (pose === 'chalk') {
     g.fillStyle = '#fffdf2';
     g.fillRect(x + 1, y - 4, 2, 4);
@@ -314,17 +322,6 @@ function prop(g: Ctx, pose: Pose, [x, y]: [number, number], t: number): void {
     g.stroke();
     addGlow(g, x + 7, y - 10, 10, '#ffe38a', 0.7);
     star4(g, x + 7, y - 10, 2.5 + Math.sin(t * 8) * 0.8, '#fff6c4');
-  } else if (pose === 'tea') {
-    g.fillStyle = T('#fff3ec');
-    rrect(g, x - 1, y - 5, 6, 6, 1.5);
-    g.fill();
-    g.strokeStyle = T('#fff3ec');
-    g.lineWidth = 1.2;
-    g.beginPath();
-    g.arc(x + 5.5, y - 2, 2, -1.2, 1.2);
-    g.stroke();
-    g.fillStyle = '#c0703a';
-    g.fillRect(x - 0.3, y - 4.5, 4.6, 1.2);
   }
 }
 

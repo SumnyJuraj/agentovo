@@ -1,14 +1,24 @@
 import type { Activity } from '../../shared/village.ts';
 import { dk, lt, T } from './color.ts';
 import type { Decor } from './decor.ts';
-import { box, type Ctx, MONO, P, planeX, ptext, SANS } from './iso.ts';
+import { box, type Ctx, MONO, P, planeX, planeY, ptext } from './iso.ts';
 import { lerp, TAU } from './math.ts';
-import type { Particle } from './particles.ts';
 
 // A drawing step with its depth (x + y of its front corner); the scene sorts these together with the character.
 export type Item = [number, () => void];
 
-type Scene = { g: Ctx; t: number; act: Pick<Activity, 'kind' | 'variant'>; decor: Decor; emit: (p: Particle) => void };
+// `detail` and `age` (seconds) are the activity's detail and time since it began, `failed` tells that its tool
+// just failed, `asleep` that the character sleeps in the bed with the screens off.
+type Scene = {
+  g: Ctx;
+  t: number;
+  act: Pick<Activity, 'kind' | 'variant'>;
+  detail: string;
+  age: number;
+  failed: boolean;
+  asleep: boolean;
+  decor: Decor;
+};
 
 function bookshelf({ g, t, act, decor }: Scene): void {
   box(g, 0, 0.5, 0, 0.85, 2.4, 100, '#9c6b45');
@@ -19,7 +29,8 @@ function bookshelf({ g, t, act, decor }: Scene): void {
   g.fillStyle = T('#b07c50');
   for (const z of [3, 26, 49, 72, 95]) g.fillRect(0, z, 38.4, 3);
   // The book in the character's hands is missing from the shelf.
-  const taken = act.kind === 'reading' || act.kind === 'searching' ? Math.floor(t * 0.7) % decor.books.length : -1;
+  const holds = (act.kind === 'reading' && act.variant !== 'image') || act.kind === 'searching';
+  const taken = holds ? Math.floor(t * 0.7) % decor.books.length : -1;
   for (const [i, b] of decor.books.entries()) {
     if (i === taken) continue;
     const z0 = 6 + b.shelf * 23;
@@ -72,7 +83,8 @@ function pottedPlant({ g, t }: Scene): void {
   }
 }
 
-function desk({ g, t, act, decor }: Scene): void {
+function desk(scene: Scene): void {
+  const { g, t, act, asleep, decor } = scene;
   for (const [x, y] of [
     [0.1, 4.1],
     [1.2, 4.1],
@@ -93,7 +105,19 @@ function desk({ g, t, act, decor }: Scene): void {
   g.beginPath();
   g.rect(2, 49, 28, 31);
   g.clip();
-  if (act.kind === 'coding') {
+  if (asleep) {
+    g.fillStyle = '#05070d';
+    g.fillRect(2, 49, 28, 31);
+  } else if (act.kind === 'terminal') {
+    g.translate(2, 49);
+    g.scale(1.1, 1.1);
+    g.translate(-2, -42);
+    terminalScreen(scene);
+  } else if (act.kind === 'coding' && act.variant === 'docs') {
+    const off = (t * 6) % 4.5;
+    g.fillStyle = 'rgba(230,230,240,.85)';
+    for (let i = 0; i < 9; i++) g.fillRect(4, 77 - i * 4.5 + off - 4.5, i % 4 === 3 ? 10 : 22 - ((i * 7) % 6), 1.4);
+  } else if (act.kind === 'coding') {
     const off = (t * 14) % 4.5;
     for (let i = 0; i < 9; i++) {
       const line = decor.codeLines[(i + Math.floor((t * 14) / 4.5)) % decor.codeLines.length];
@@ -102,14 +126,6 @@ function desk({ g, t, act, decor }: Scene): void {
       g.fillStyle = c;
       g.fillRect(4 + ind, 77 - i * 4.5 + off - 4.5, w, 1.8);
     }
-  } else if (act.kind === 'idle') {
-    g.fillStyle = 'rgba(160,180,255,.25)';
-    g.font = `600 6px ${SANS}`;
-    g.save();
-    g.translate(9, 62);
-    g.scale(1, -1);
-    g.fillText('z z', 0, 0);
-    g.restore();
   } else {
     g.fillStyle = 'rgba(140,200,255,.6)';
     g.fillRect(4, 74, 10, 1.6);
@@ -133,95 +149,135 @@ function desk({ g, t, act, decor }: Scene): void {
   }
 }
 
-const FLASKS: [number, number, string][] = [
-  [0.95, 8.0, '#7ee08a'],
-  [1.0, 8.45, '#ff9cc2'],
-  [0.95, 9.2, '#8fd3ff'],
-];
+const GREEN = '#7dffa8';
+const DIM = 'rgba(125,255,168,.45)';
+const SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+const TEST_NAMES = ['cart', 'api', 'auth', 'utils', 'db'];
+const GIT_GRAPH = ['* main', '|\\', '| * feat', '|/'];
+const PUSH_LOG = ['* main', '|  ↑ origin', '|  push ok ✓'];
+const LOADING: Record<string, string> = { install: 'fetching…', build: 'compiling…', deploy: 'uploading…' };
 
-function workbench({ g, t, act, emit }: Scene): void {
-  for (const [x, y] of [
-    [0.1, 7.5],
-    [1.15, 7.5],
-    [0.1, 9.45],
-    [1.15, 9.45],
-  ] as const) {
-    box(g, x, y, 0, 0.12, 0.12, 32, '#7a5240');
-  }
-  box(g, 0, 7.4, 32, 1.35, 2.2, 6, '#9a7058');
-  const busy = act.kind === 'terminal';
-  box(g, 0.08, 7.55, 38, 0.75, 1.0, 40, { top: '#e0a46e', py: '#c98b5a', px: '#a86f45' });
-  box(g, 0.3, 7.75, 78, 0.2, 0.2, 24, '#7f7a8c');
+// A terminal on the computer screen (u 2-22, v 42-70, v up): the command and a sketch of its output.
+function terminalScreen({ g, t, act, detail, age, failed }: Scene): void {
+  g.fillStyle = '#0a140f';
+  g.fillRect(2, 42, 20.5, 28);
   g.save();
-  planeX(g, 0.83, 8.55);
-  const [gcx, gcy] = [7.5, 62];
-  const rot = t * (busy ? 4 : 0.3);
-  g.fillStyle = T('#ffd36b');
   g.beginPath();
-  for (let k = 0; k < 16; k++) {
-    const a = rot + (k * TAU) / 16;
-    const rr = k % 2 ? 7 : 9.2;
-    g.lineTo(gcx + Math.cos(a) * rr, gcy + Math.sin(a) * rr);
-  }
-  g.closePath();
-  g.fill();
-  g.fillStyle = T('#a86f45');
-  g.beginPath();
-  g.arc(gcx, gcy, 2.3, 0, TAU);
-  g.fill();
-  g.fillStyle = '#18203a';
-  g.fillRect(1.5, 42, 13, 9);
-  ptext(g, busy && Math.floor(t * 3) % 2 ? '>_' : '>', 3, 44.5, `600 5px ${MONO}`, '#8dffb0');
-  g.restore();
-  for (const [x, y, c] of FLASKS) {
-    const [fx, fy] = P(x, y, 38);
-    g.fillStyle = 'rgba(230,245,255,.55)';
-    g.strokeStyle = 'rgba(80,70,100,.5)';
-    g.lineWidth = 0.7;
-    g.beginPath();
-    g.arc(fx, fy - 4.5, 4.5, 0, TAU);
-    g.fill();
-    g.stroke();
-    g.fillRect(fx - 1.5, fy - 13, 3, 5);
-    g.fillStyle = T(c);
-    g.beginPath();
-    g.arc(fx, fy - 4.5, 4, 0.1, Math.PI - 0.1);
-    g.fill();
-    if (busy && act.variant === 'test' && Math.random() < 0.08) {
-      emit({
-        type: 'bubble',
-        x: fx + (Math.random() - 0.5) * 2,
-        y: fy - 13,
-        vy: -18,
-        life: 1.1,
-        size: 1.2 + Math.random(),
-        color: c,
-      });
+  g.rect(2, 42, 20.5, 28);
+  g.clip();
+  const font = `500 3.3px ${MONO}`;
+  const line = (i: number, text: string, color = DIM) => ptext(g, text, 3.2, 61 - i * 4.3, font, color);
+  ptext(g, `$ ${detail.slice(0, 13)}`, 3.2, 66, font, GREEN);
+  const shown = (rate: number, count: number) => Math.min(count, Math.floor(age * rate));
+  switch (act.variant) {
+    case 'test':
+      for (const [i, name] of TEST_NAMES.slice(0, shown(2.2, 5)).entries()) {
+        const bad = failed && i === shown(2.2, 5) - 1;
+        line(i, `${bad ? '✗' : '✓'} ${name}`, bad ? '#ff6b7a' : GREEN);
+      }
+      break;
+    case 'git':
+    case 'push': {
+      const log = act.variant === 'push' ? PUSH_LOG : GIT_GRAPH;
+      for (const [i, text] of log.slice(0, shown(2.5, log.length)).entries()) line(i, text, i ? DIM : GREEN);
+      break;
     }
-  }
-  if (busy && act.variant === 'git') {
-    const [sx, sy] = P(0.6, 9.3, 38);
-    g.strokeStyle = T('#6d4b37');
-    g.lineWidth = 1.4;
-    g.beginPath();
-    g.moveTo(sx, sy);
-    g.lineTo(sx, sy - 14);
-    g.moveTo(sx, sy - 6);
-    g.lineTo(sx + 5, sy - 12);
-    g.moveTo(sx, sy - 9);
-    g.lineTo(sx - 5, sy - 15);
-    g.stroke();
-    g.fillStyle = '#7fe08a';
-    for (const [dx, dy] of [
-      [0, -15],
-      [5, -13],
-      [-5, -16],
-    ] as const) {
+    case 'install':
+    case 'build':
+    case 'deploy': {
+      const k = Math.min(1, (age * 0.35) % 1.15);
+      line(0, LOADING[act.variant] ?? '');
+      g.strokeStyle = GREEN;
+      g.lineWidth = 0.5;
+      g.strokeRect(3.2, 50, 17, 3);
+      g.fillStyle = GREEN;
+      g.fillRect(3.6, 50.4, 16.2 * k, 2.2);
+      ptext(g, `${Math.round(k * 100)}%`, 3.2, 45.5, font, GREEN);
+      break;
+    }
+    case 'db':
+      g.strokeStyle = DIM;
+      g.lineWidth = 0.4;
       g.beginPath();
-      g.arc(sx + dx, sy + dy, 2, 0, TAU);
-      g.fill();
+      for (let i = 0; i < 4; i++) {
+        g.moveTo(3, 61 - i * 4);
+        g.lineTo(21, 61 - i * 4);
+      }
+      for (const u of [3, 9, 15, 21]) {
+        g.moveTo(u, 61);
+        g.lineTo(u, 49);
+      }
+      g.stroke();
+      line(3, '(3 rows)', GREEN);
+      break;
+    case 'lint':
+      line(0, 'checking…');
+      if (age > 1) line(1, '0 problems', GREEN);
+      break;
+    case 'watch':
+      line(0, `${SPINNER[Math.floor(t * 10) % SPINNER.length]} running…`, GREEN);
+      line(1, `elapsed ${Math.floor(age)}s`);
+      break;
+    case 'stop':
+      line(0, '^C', GREEN);
+      break;
+    default: {
+      const off = (t * 9) % 4.3;
+      g.fillStyle = DIM;
+      for (let i = 0; i < 5; i++) g.fillRect(3.2, 58 - i * 4.3 + off - 4.3, 4 + ((i * 7) % 13), 1.5);
     }
   }
+  if (Math.floor(t * 2.5) % 2) {
+    g.fillStyle = GREEN;
+    g.fillRect(19.4, 43.5, 1.8, 2.6);
+  }
+  g.restore();
+}
+
+const FISH = ['#ff9a4a', '#ffd36b', '#ff7aa8'];
+
+// An aquarium on a low cabinet by the left wall; fish swim to and fro behind the glass.
+function aquarium({ g, t }: Scene): void {
+  box(g, 0.05, 7.6, 0, 0.75, 1.75, 24, '#9c6b45');
+  box(g, 0.1, 7.7, 24, 0.62, 1.55, 26, { top: '#d8f2ff', py: '#6cc0e6', px: '#5ab4e0' });
+  g.save();
+  planeX(g, 0.72, 9.25);
+  g.fillStyle = T('#e8cf9a');
+  g.fillRect(0, 24, 24.8, 3);
+  g.strokeStyle = T('#3f9a4a');
+  g.lineWidth = 1.2;
+  for (const u of [4, 7, 18, 21]) {
+    g.beginPath();
+    g.moveTo(u, 26);
+    g.quadraticCurveTo(u + Math.sin(t * 1.5 + u) * 2, 33, u + Math.sin(t * 1.2 + u) * 1.5, 39 + (u % 3) * 2);
+    g.stroke();
+  }
+  for (const [i, color] of FISH.entries()) {
+    const p = (t * (0.08 + i * 0.03) + i * 0.6) % 2;
+    const dir = p < 1 ? 1 : -1;
+    const u = 4 + (p < 1 ? p : 2 - p) * 17;
+    const v = 32 + i * 5 + Math.sin(t * 2 + i) * 1.2;
+    g.fillStyle = T(color);
+    g.beginPath();
+    g.ellipse(u, v, 2.6, 1.5, 0, 0, TAU);
+    g.fill();
+    g.beginPath();
+    g.moveTo(u - dir * 2, v);
+    g.lineTo(u - dir * 4.5, v + 1.6);
+    g.lineTo(u - dir * 4.5, v - 1.6);
+    g.fill();
+  }
+  g.fillStyle = 'rgba(255,255,255,.7)';
+  for (let i = 0; i < 3; i++) {
+    const k = (t * 0.5 + i / 3) % 1;
+    g.beginPath();
+    g.arc(20 + Math.sin(t * 3 + i) * 0.8, 27 + k * 22, 0.7, 0, TAU);
+    g.fill();
+  }
+  g.fillStyle = 'rgba(255,255,255,.25)';
+  g.fillRect(1, 27, 1.2, 22);
+  g.restore();
+  box(g, 0.08, 7.68, 50, 0.66, 1.59, 1.5, '#6d6275');
 }
 
 function crates({ g }: Scene): void {
@@ -305,6 +361,65 @@ function sideTable({ g }: Scene): void {
   g.fill();
 }
 
+// An easel with a picture, where the character looks at images and PDFs.
+function easel({ g }: Scene): void {
+  const top = P(9.3, 3.7, 50);
+  g.strokeStyle = T('#8a5a35');
+  g.lineWidth = 1.6;
+  for (const [fx, fy] of [P(8.95, 3.85), P(9.7, 3.85), P(9.3, 3.35)]) {
+    g.beginPath();
+    g.moveTo(top[0], top[1]);
+    g.lineTo(fx, fy);
+    g.stroke();
+  }
+  g.save();
+  planeY(g, 3.75, 8.85);
+  g.fillStyle = T('#a0703c');
+  g.fillRect(-1, 16, 17, 2.5);
+  g.fillStyle = T('#fffaf0');
+  g.fillRect(0, 19, 15, 22);
+  g.fillStyle = T('#9fd3ff');
+  g.fillRect(1.2, 30, 12.6, 9.8);
+  g.fillStyle = T('#ffd1a1');
+  g.fillRect(1.2, 26, 12.6, 4);
+  g.fillStyle = T('#7cc65a');
+  g.beginPath();
+  g.moveTo(1.2, 26);
+  g.quadraticCurveTo(5, 33, 8, 29);
+  g.quadraticCurveTo(11, 33, 13.8, 28);
+  g.lineTo(13.8, 26);
+  g.fill();
+  g.fillStyle = T('#ff9a4a');
+  g.beginPath();
+  g.arc(10, 36, 2, 0, TAU);
+  g.fill();
+  g.fillStyle = 'rgba(60,40,60,.5)';
+  g.fillRect(1.2, 21, 8, 1);
+  g.fillRect(1.2, 23, 11, 1);
+  g.restore();
+}
+
+// The bed in three parts, so a character lying in it sorts between the mattress and the duvet.
+function bedFrame({ g }: Scene): void {
+  box(g, 7.75, 7.42, 0, 1.75, 0.16, 36, '#8a5a35');
+  box(g, 7.75, 7.58, 0, 1.75, 2.1, 13, '#a87a50');
+  box(g, 7.83, 7.63, 13, 1.6, 1.98, 6, '#fff6ea');
+  box(g, 7.98, 7.7, 19, 1.3, 0.5, 4, '#ffffff');
+}
+
+function duvet({ g, decor }: Scene): void {
+  const { rug, rug2 } = decor.pal;
+  box(g, 7.8, 8.45, 19, 1.66, 1.2, 3.5, { top: lt(rug, 0.15), py: rug2, px: dk(rug2, 0.1) });
+  const [ax, ay] = P(7.8, 8.85, 22.5);
+  const [bx, by] = P(9.46, 8.85, 22.5);
+  g.strokeStyle = T(lt(rug, 0.5));
+  g.lineWidth = 1.2;
+  g.beginPath();
+  g.moveTo(ax, ay);
+  g.lineTo(bx, by);
+  g.stroke();
+}
+
 // The cat sleeps on the floor and wakes up when the agent waits for the person.
 function cat({ g, t, act }: Scene): void {
   const [cx, cy] = P(3.9, 7.4);
@@ -366,12 +481,12 @@ export function furniture(s: Scene): Item[] {
     [
       7.0,
       () => {
-        box(g, 2.12, 5.2, 0, 0.14, 0.14, 20, '#6d6275');
-        box(g, 1.88, 4.95, 20, 0.7, 0.7, 5, chair);
+        box(g, 2.37, 5.2, 0, 0.14, 0.14, 18, '#6d6275');
+        box(g, 2.13, 4.95, 18, 0.7, 0.7, 5, chair);
       },
     ],
-    [7.95, () => box(g, 2.55, 4.95, 22, 0.15, 0.7, 26, chair)],
-    [9.1, () => workbench(s)],
+    [8.2, () => box(g, 2.8, 4.95, 20, 0.15, 0.7, 26, chair)],
+    [9.1, () => aquarium(s)],
     [2.9, () => globe(s)],
     [4.6, () => telescope(s)],
     [
@@ -390,6 +505,10 @@ export function furniture(s: Scene): Item[] {
     ],
     [14.8, () => box(g, 8.0, 6.1, 16, 0.22, 1.15, 12, arm)],
     [13.6, () => sideTable(s)],
+    [13.2, () => easel(s)],
+    [16.4, () => bedFrame(s)],
+    [18.0, () => duvet(s)],
+    [18.6, () => box(g, 7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35')],
     [11.3, () => cat(s)],
   ];
   if (s.act.kind === 'terminal' && s.act.variant === 'install') items.push([11.6, () => crates(s)]);

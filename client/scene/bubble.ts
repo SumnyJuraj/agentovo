@@ -5,7 +5,7 @@ import { TAU } from './math.ts';
 
 export type BubbleKind = 'thinking' | 'question' | 'permission' | 'error';
 
-const ERROR_MS = 3000;
+export const ERROR_MS = 3000;
 
 // The bubble a character shows: waiting wins over a recent error, an error over thinking.
 export function bubbleFor(act: Pick<Activity, 'kind' | 'variant'>, errorAt: number, wall: number): BubbleKind | null {
@@ -82,4 +82,39 @@ export function drawBubble(g: Ctx, kind: BubbleKind, x: number, y: number, t: nu
   g.font = `700 16px ${SANS}`;
   g.textAlign = 'center';
   g.fillText(kind === 'permission' ? '!' : '?', x, by - 9 - bounce);
+}
+
+// A bug that crawls around the feet for a moment after a tool fails; `k` is the seconds since the failure.
+export function drawBug(g: Ctx, x: number, y: number, k: number, t: number): void {
+  // A circle of 0.75 tiles on the floor around (x, y).
+  const a = k * 2.4;
+  const bx = x + (Math.cos(a) - Math.sin(a)) * 12;
+  const by = y + (Math.cos(a) + Math.sin(a)) * 6;
+  g.save();
+  g.globalAlpha *= Math.min(1, (ERROR_MS / 1000 - k) * 2);
+  g.strokeStyle = '#1f3a1c';
+  g.lineWidth = 0.7;
+  g.beginPath();
+  for (let i = -1; i <= 1; i++) {
+    const w = Math.sin(t * 20 + i) * 1.2;
+    g.moveTo(bx + i * 2, by);
+    g.lineTo(bx + i * 2.6 + w, by - 3);
+    g.moveTo(bx + i * 2, by);
+    g.lineTo(bx + i * 2.6 - w, by + 3);
+  }
+  g.stroke();
+  g.fillStyle = '#2f6b2a';
+  g.beginPath();
+  g.ellipse(bx, by, 4, 2.6, 0, 0, TAU);
+  g.fill();
+  g.fillStyle = '#e0435a';
+  g.beginPath();
+  g.arc(bx - 1, by - 0.5, 0.8, 0, TAU);
+  g.arc(bx + 1.5, by + 0.6, 0.7, 0, TAU);
+  g.fill();
+  g.fillStyle = '#1f3a1c';
+  g.beginPath();
+  g.arc(bx + 4, by, 1.6, 0, TAU);
+  g.fill();
+  g.restore();
 }

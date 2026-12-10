@@ -4,6 +4,7 @@ import { parseModel } from './model.ts';
 import { helperTier, type Tier, tierOf } from './scene/claude.ts';
 import { type Decor, makeDecor } from './scene/decor.ts';
 import { DOVE_OUT } from './scene/dove.ts';
+import type { FlyerKind } from './scene/flyer.ts';
 import { P } from './scene/iso.ts';
 import { clamp } from './scene/math.ts';
 import { createFx, emit, type Fx } from './scene/particles.ts';
@@ -49,6 +50,10 @@ export type Room = Walker & {
   // Start of the dove's flight (client ms), when one flies.
   dove: number | null;
   letterUntil: number;
+  // A paper plane or rocket on its way out of the window, from `at` (client ms).
+  flyer: { kind: FlyerKind; at: number } | null;
+  // How far the lights are out, 0 to 1, while the character sleeps.
+  dark: number;
   born: number;
   gone: number;
   layers: Map<string, Layers>;
@@ -59,13 +64,20 @@ export type Room = Walker & {
 };
 
 const ARRIVE_MS = 3500;
+const CELEBRATE_MS = 2600;
+// The flyer leaves the terminal a moment after the command starts.
+const FLYER_DELAY_MS = 900;
 const LEAVE_FADE_AT = 3800;
 const ROOM_FADE_MS = 800;
 
-// The activity to act out. `wall` is Date.now(), the clock of the wire times.
+// The activity to act out. `wall` is Date.now(), the clock of the wire times. A new session reads in the armchair
+// until its first task; a finished turn gets a short cheer before bed.
 function visualAct(o: Office, wall: number): Act {
+  const { kind, variant, since } = o.activity;
   if (o.leaving) return { kind: 'leave', variant: '' };
-  if (o.activity.kind === 'arrive' && wall - o.activity.since > ARRIVE_MS) return { kind: 'idle', variant: '' };
+  if (kind === 'arrive' && wall - since > ARRIVE_MS) return { kind: 'idle', variant: 'lounge' };
+  if (kind === 'idle' && variant === 'done' && wall - since < CELEBRATE_MS)
+    return { kind: 'idle', variant: 'celebrate' };
   return o.activity;
 }
 
@@ -89,6 +101,8 @@ function createRoom(o: Office, now: number): Room {
     seen: 0,
     dove: null,
     letterUntil: 0,
+    flyer: null,
+    dark: 0,
     born: now,
     gone: 0,
     layers: new Map(),
@@ -149,6 +163,9 @@ export function syncRooms(rooms: Map<string, Room>, offices: Office[], now: numb
         r.letterUntil = now + 4500;
       }
       if (a.kind === 'mail') r.dove = now - DOVE_OUT * 1000;
+      if (a.kind === 'terminal' && (a.variant === 'push' || a.variant === 'deploy') && r.seen !== 0) {
+        r.flyer = { kind: a.variant === 'push' ? 'plane' : 'rocket', at: now + FLYER_DELAY_MS };
+      }
       r.seen = a.since;
     }
   }
