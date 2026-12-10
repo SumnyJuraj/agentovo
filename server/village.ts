@@ -56,10 +56,11 @@ type OfficeState = Omit<Office, 'helpers'> &
   };
 type Actor = { activity: Activity; errorAt: number } & Tooling;
 
-export type VillageState = { offices: Map<string, OfficeState> };
+// `projectOf` gives the git project of a session folder (see `project.ts`).
+export type VillageState = { offices: Map<string, OfficeState>; projectOf: (cwd: string) => string };
 
-export function createVillage(): VillageState {
-  return { offices: new Map() };
+export function createVillage(projectOf: (cwd: string) => string): VillageState {
+  return { offices: new Map(), projectOf };
 }
 
 export function applyEvent(state: VillageState, event: HookEvent, now: number, info: SessionInfo | undefined): void {
@@ -276,6 +277,7 @@ function addOffice(state: VillageState, sessionId: string, cwd: string, startedA
     key: sessionId,
     name: '',
     cwd,
+    project: state.projectOf(cwd),
     desktop: false,
     startedAt,
     model: '',
@@ -387,6 +389,7 @@ export function snapshot(state: VillageState, now: number): Village {
       key: office.key,
       name: office.name,
       cwd: office.cwd,
+      project: office.project,
       desktop: office.desktop,
       startedAt: office.startedAt,
       model: office.model,

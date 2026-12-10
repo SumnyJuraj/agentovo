@@ -56,8 +56,10 @@ const TODOS = [
 ];
 
 // `helpers` come and go between that count and one more; the main character of a `resting` office stays idle.
+// Offices with the same `project` share a house when houses are grouped by project.
 type Seed = {
   name: string;
+  project?: string;
   model: string;
   effort: Effort | null;
   desktop?: boolean;
@@ -66,10 +68,10 @@ type Seed = {
 };
 
 const SEEDS: Seed[] = [
-  { name: 'shop-frontend', model: 'claude-fable-5-2', effort: 'max' },
+  { name: 'shop-frontend', project: 'shop', model: 'claude-fable-5-2', effort: 'max' },
   { name: 'ml-pipeline', model: 'claude-opus-5-5', effort: 'high', helpers: 2 },
   { name: 'thesis', model: 'claude-sonnet-5-5', effort: 'medium', desktop: true, helpers: 1, resting: true },
-  { name: 'api-server', model: 'claude-haiku-5-5', effort: 'low' },
+  { name: 'api-server', project: 'shop', model: 'claude-haiku-5-5', effort: 'low' },
   { name: 'docs-site', model: 'claude-mythos-1', effort: 'xhigh' },
   { name: 'mobile-app', model: 'claude-opus-4-7', effort: null },
   { name: 'infra', model: 'claude-sonnet-4-6', effort: 'high' },
@@ -137,6 +139,7 @@ export function createDemo(wall: number): Office[] {
       key,
       name: seed.name,
       cwd: `~/projects/${seed.name}`,
+      project: `~/projects/${seed.project ?? seed.name}`,
       desktop: seed.desktop === true,
       startedAt: wall - (i + 1) * 730000,
       model: seed.model,

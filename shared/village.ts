@@ -30,6 +30,8 @@ export type Office = {
   key: string;
   name: string;
   cwd: string;
+  // The git project folder (main worktree) the session works in, its own folder outside git; empty when unknown.
+  project: string;
   desktop: boolean;
   startedAt: number;
   model: string;

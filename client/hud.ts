@@ -1,4 +1,5 @@
 import type { Office } from '../shared/village.ts';
+import type { House } from './houses.ts';
 import { el, renderPanel } from './panel.ts';
 import type { Act } from './rooms.ts';
 
@@ -27,7 +28,7 @@ export type Placement = {
 type Tag = { sign: HTMLElement; name: HTMLElement; line: HTMLElement; words: HTMLElement; detail: HTMLElement };
 
 // The office in the zoomed room and what its character acts out.
-export type Focus = { office: Office; act: Act };
+export type Focus = { office: House; act: Act };
 
 export type Connection = 'connecting' | 'open' | 'closed';
 

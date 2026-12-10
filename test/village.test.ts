@@ -13,6 +13,8 @@ import {
 import type { HookEvent } from '../shared/hook.ts';
 
 const cwd = '/home/ana/garden';
+// Outside git, a session folder is its own project.
+const ownFolder = (folder: string) => folder;
 
 function send(state: VillageState, now: number, event: Partial<HookEvent>, info?: SessionInfo): void {
   applyEvent(state, { session_id: 's1', hook_event_name: 'Stop', cwd, ...event }, now, info);
@@ -30,7 +32,7 @@ const look = (state: VillageState) => {
 };
 
 test('a turn goes arrive, thinking, coding, thinking after a quiet spell, idle', () => {
-  const state = createVillage();
+  const state = createVillage(ownFolder);
   send(state, 0, { hook_event_name: 'SessionStart', model: 'claude-opus-5-5', effort: { level: 'high' } });
   assert.equal(look(state), 'arrive/');
   send(state, 1000, { hook_event_name: 'UserPromptSubmit' });
@@ -57,7 +59,7 @@ test('a turn goes arrive, thinking, coding, thinking after a quiet spell, idle',
 });
 
 test('a PostToolUse that arrives before its PreToolUse leaves the post state', () => {
-  const state = createVillage();
+  const state = createVillage(ownFolder);
   send(state, 0, { hook_event_name: 'UserPromptSubmit' });
   send(state, 100, { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_use_id: 't1' });
   send(state, 120, { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_use_id: 't1' });
@@ -66,7 +68,7 @@ test('a PostToolUse that arrives before its PreToolUse leaves the post state', (
 
 test('/clear keeps the office, through the pid and through the folder', () => {
   const info: SessionInfo = { pid: 41, parentPid: undefined, name: '', desktop: true, status: 'busy' };
-  const withPid = createVillage();
+  const withPid = createVillage(ownFolder);
   send(withPid, 0, { hook_event_name: 'SessionStart', session_title: 'Plant beans' }, info);
   send(withPid, 1000, { hook_event_name: 'SessionEnd', reason: 'clear' }, info);
   send(withPid, 9000, { session_id: 's2', hook_event_name: 'SessionStart', source: 'clear' }, info);
@@ -74,7 +76,7 @@ test('/clear keeps the office, through the pid and through the folder', () => {
   assert.equal(only(withPid).name, 'Plant beans');
   assert.equal(only(withPid).desktop, true);
 
-  const withoutPid = createVillage();
+  const withoutPid = createVillage(ownFolder);
   send(withoutPid, 0, { hook_event_name: 'SessionStart' });
   send(withoutPid, 1000, { hook_event_name: 'SessionEnd', reason: 'clear' });
   send(withoutPid, 1200, { session_id: 's2', hook_event_name: 'SessionStart', source: 'clear' });
@@ -85,7 +87,7 @@ test('/clear keeps the office, through the pid and through the folder', () => {
 });
 
 test('a helper lives on its own events, outlives Stop, leaves on SubagentStop and comes back', () => {
-  const state = createVillage();
+  const state = createVillage(ownFolder);
   const helperIds = () => only(state).helpers.map((helper) => helper.id);
   send(state, 0, { hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_use_id: 'a1' });
   send(state, 100, { hook_event_name: 'SubagentStart', agent_id: 'h1', agent_type: 'Explore' });
@@ -107,7 +109,7 @@ test('a helper lives on its own events, outlives Stop, leaves on SubagentStop an
 });
 
 test('PermissionRequest asks until the person answers, Interrupt rests, StopFailure rests with an error', () => {
-  const state = createVillage();
+  const state = createVillage(ownFolder);
   const registry = (status: SessionInfo['status']) =>
     applyRegistry(
       state,
@@ -134,7 +136,7 @@ test('PermissionRequest asks until the person answers, Interrupt rests, StopFail
 });
 
 test('a process end makes its office leave, and the office goes after the fade', () => {
-  const state = createVillage();
+  const state = createVillage(ownFolder);
   const session = {
     pid: 77,
     parentPid: undefined,
@@ -157,7 +159,7 @@ test('a process end makes its office leave, and the office goes after the fade',
 });
 
 test('a session started inside another works in its office as a helper, and gets its own house when that one ends', () => {
-  const state = createVillage();
+  const state = createVillage(ownFolder);
   const session = (pid: number, parentPid: number | undefined, name: string) =>
     ({ pid, parentPid, name, desktop: false, status: 'idle', cwd, startedAt: pid }) as const;
   applyRegistry(

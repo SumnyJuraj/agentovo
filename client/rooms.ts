@@ -1,4 +1,5 @@
 import type { Activity, Helper, Office } from '../shared/village.ts';
+import type { House } from './houses.ts';
 import type { Spot } from './layout.ts';
 import { parseModel } from './model.ts';
 import { helperTier, type Tier, tierOf } from './scene/claude.ts';
@@ -16,9 +17,11 @@ export type Act = Pick<Activity, 'kind' | 'variant'>;
 // A character on the floor, in tile units.
 type Walker = { x: number; y: number; face: number; walking: boolean };
 
-// A drawn helper. It outlives its helper to walk back into the rune circle and vanish there at `gone` (client ms).
+// A drawn helper, or the main agent of a partner session in a project house (`partner`, its full look and size). It
+// outlives its helper to walk back into the rune circle and vanish there at `gone` (client ms).
 export type HelperSprite = Walker & {
   helper: Helper;
+  partner: boolean;
   tier: Tier;
   fx: Fx;
   seed: number;
@@ -36,7 +39,7 @@ export type Layers = { back: OffscreenCanvas; front: OffscreenCanvas };
 // What the client keeps per office beside the wire `Office`: the character's walk, effects and caches.
 export type Room = Walker & {
   key: string;
-  office: Office;
+  office: House;
   decor: Decor;
   tier: Tier;
   fx: Fx;
@@ -60,7 +63,7 @@ export type Room = Walker & {
   layers: Map<string, Layers>;
   // Where the island floats in the village; it glides towards its place in the layout. Null before the first layout.
   spot: Spot | null;
-  // Keyed by helper id, in the order the helpers came.
+  // Keyed by helper id or partner office key, in the order they came.
   helpers: Map<string, HelperSprite>;
 };
 
@@ -82,7 +85,7 @@ function visualAct(o: Office, wall: number): Act {
   return o.activity;
 }
 
-function createRoom(o: Office, now: number): Room {
+function createRoom(o: House, now: number): Room {
   const decor = makeDecor(o.key);
   const start = stationFor({ kind: 'arrive', variant: '' });
   const r: Room = {
@@ -145,7 +148,7 @@ function poof(fx: Fx, x: number, y: number): void {
 }
 
 // Brings the rooms in line with the offices; a room without its office fades out, then goes.
-export function syncRooms(rooms: Map<string, Room>, offices: Office[], now: number): void {
+export function syncRooms(rooms: Map<string, Room>, offices: House[], now: number): void {
   const seen = new Set<string>();
   for (const o of offices) {
     seen.add(o.key);
@@ -206,20 +209,32 @@ export function updateRoom(r: Room, dt: number, now: number, wall: number): void
     }
   } else r.target = [st.x, st.y];
   if (!walk(r, r.target, dt) && !st.wander) r.face = st.face;
-  updateHelpers(r, dt, now);
+  updateHelpers(r, dt, now, wall);
+}
+
+// A partner session's main agent, acted out like the house's own.
+function partnerHelper(o: Office, wall: number): Helper {
+  return { id: o.key, type: o.name, activity: { ...o.activity, ...visualAct(o, wall) }, errorAt: o.errorAt };
 }
 
 // Helpers appear in the rune circle with sparks, walk to their spots, and leave the same way.
-function updateHelpers(r: Room, dt: number, now: number): void {
+function updateHelpers(r: Room, dt: number, now: number, wall: number): void {
   const size = helperSize(r.office.helpers.length);
-  const place = helperPlaces({ x: r.target[0], y: r.target[1], size: r.tier.size }, size);
+  const place = helperPlaces({ x: r.target[0], y: r.target[1], size: r.tier.size });
+  const members = [
+    ...r.office.partners.map((o) => ({
+      helper: partnerHelper(o, wall),
+      tier: tierOf(parseModel(o.model).family),
+      partner: true,
+    })),
+    ...r.office.helpers.map((h) => ({ helper: h, tier: helperTier(h.type, size), partner: false })),
+  ];
   for (const s of r.helpers.values()) s.leaving = true;
-  for (const h of r.office.helpers) {
-    const p = place(stationFor(h.activity));
+  for (const { helper: h, tier, partner } of members) {
+    const p = place(stationFor(h.activity), tier.size);
     const s = r.helpers.get(h.id);
     if (s) {
-      Object.assign(s, { helper: h, place: p, leaving: false, gone: 0 });
-      if (s.tier.size !== size) s.tier = helperTier(h.type, size);
+      Object.assign(s, { helper: h, tier, place: p, leaving: false, gone: 0 });
     } else {
       const [x, y] = RUG;
       const fx = createFx();
@@ -230,7 +245,8 @@ function updateHelpers(r: Room, dt: number, now: number): void {
         face: 1,
         walking: false,
         helper: h,
-        tier: helperTier(h.type, size),
+        partner,
+        tier,
         fx,
         seed,
         place: p,
@@ -261,5 +277,6 @@ export function roomAlpha(r: Room, now: number): number {
   return a;
 }
 
-// A resting office: its character is idle and no helper works for it.
-export const isResting = (r: Room): boolean => r.act.kind === 'idle' && r.office.helpers.length === 0;
+// A resting house: its character is idle and no helper or partner session works in it.
+export const isResting = (r: Room): boolean =>
+  r.act.kind === 'idle' && r.office.helpers.length === 0 && r.office.partners.every((o) => o.activity.kind === 'idle');

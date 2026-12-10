@@ -1,6 +1,7 @@
 import type { Office, Village } from '../shared/village.ts';
 import { aim, createCamera, OVERVIEW, progress, type View, viewAt } from './camera.ts';
 import { createDemo, tickDemo } from './demo.ts';
+import { groupHouses } from './houses.ts';
 import { type Connection, createHud, type Focus, type Placement } from './hud.ts';
 import { grid, HEADER, ROOM, row, type Spot, villageBox } from './layout.ts';
 import { arrange, loadOrder, moveTo, saveOrder } from './order.ts';
@@ -10,7 +11,8 @@ import { WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
 import { AREA, drawOffice, type Frame } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
-import { createSettings, idleHouses } from './settings.ts';
+import { createSettings, grouping, idleHouses, sound } from './settings.ts';
+import { createSound } from './sound.ts';
 import { describe } from './words.ts';
 
 function byId<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -56,6 +58,7 @@ let order = loadOrder();
 
 const hud = createHud(startDemo);
 const settings = createSettings();
+const audio = createSound();
 
 function startDemo(): void {
   demo = createDemo(Date.now());
@@ -314,7 +317,8 @@ function frame(now: number): void {
       refreshHud();
     }
   }
-  syncRooms(rooms, offices(), now);
+  audio.update(offices(), sky.night, sound.value === 'on');
+  syncRooms(rooms, groupHouses(offices(), grouping.value === 'project'), now);
   for (const r of rooms.values()) updateRoom(r, dt, now, wall);
   const zoomed = cam.key ? rooms.get(cam.key) : undefined;
   if (cam.key && (!zoomed || zoomed.gone)) focus(null);

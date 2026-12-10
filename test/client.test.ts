@@ -63,9 +63,9 @@ test('helpers never stand on the main character or on each other', () => {
   const coding = stationFor({ kind: 'coding', variant: '' });
   const main = { x: coding.x, y: coding.y, size: 1.28 };
   const size = helperSize(4);
-  const place = helperPlaces(main, size);
+  const place = helperPlaces(main);
   const spots = [coding, coding, coding, stationFor({ kind: 'thinking', variant: '' })]
-    .map(place)
+    .map((st) => place(st, size))
     .map((p) => ({ ...p, size }));
   assert.deepEqual(spots[0], { x: coding.side[0], y: coding.side[1], face: coding.face, sit: 0, size });
   for (const [i, a] of spots.entries()) {

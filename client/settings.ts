@@ -32,7 +32,17 @@ export const idleHouses = choice('idle', 'Resting houses', [
   ['hide', 'Hide'],
 ]);
 
-const SETTINGS: Choice<string>[] = [idleHouses];
+export const grouping = choice('grouping', 'Houses', [
+  ['session', 'One per session'],
+  ['project', 'One per project'],
+]);
+
+export const sound = choice('sound', 'Sound', [
+  ['off', 'Off'],
+  ['on', 'On'],
+]);
+
+const SETTINGS: Choice<string>[] = [grouping, idleHouses, sound];
 
 const LEGEND: [string, string][] = [
   ['Arrive', 'floats in and waves, then reads in the armchair until the first task'],

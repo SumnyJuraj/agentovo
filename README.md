@@ -78,7 +78,7 @@ Na karte pod ostrovom je aktuálna činnosť, detail (súbor, dopyt, príkaz), �
 ## Ovládanie
 
 - **Klik na ostrov** ho priblíži, ďalší klik alebo `Esc` ho vráti späť.
-- **⚙️ Nastavenia**: koliesko v ľavom hornom rohu sa ukáže, keď k nemu prídeš myšou; otvára ho aj klávesa `,`. Sú v nich oddychujúce domčeky (ukázať, malý rad dole, skryť) a legenda všetkých činností.
+- **⚙️ Nastavenia**: koliesko v ľavom hornom rohu sa ukáže, keď k nemu prídeš myšou; otvára ho aj klávesa `,`. Sú v nich domčeky (jeden na reláciu alebo jeden na git projekt, worktree patria k svojmu projektu), oddychujúce domčeky (ukázať, malý rad dole, skryť), zvuk (vypnutý alebo zapnutý; hrá potichu až po prvom kliknutí) a legenda všetkých činností.
 - **✨ Ukážka** spustí vymyslených agentov, ak chceš dedinku vidieť bez práce.
 - Parametre URL: `?demo=2` (počet ukážkových agentov), `?model=opus` a `?act=coding` (vynútený model/činnosť v ukážke), `?hour=21` (vynútená hodina), `?warm=5` (pre screenshoty).
 - Keď sa zmenia súbory aplikácie, otvorené okno sa samo obnoví.
