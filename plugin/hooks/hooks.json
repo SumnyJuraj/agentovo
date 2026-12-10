@@ -1,0 +1,344 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostModelSwitch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl",
+            "args": [
+              "-s",
+              "-m",
+              "2",
+              "--data-binary",
+              "@-",
+              "-H",
+              "Content-Type: application/json",
+              "http://127.0.0.1:47321/hook"
+            ],
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}

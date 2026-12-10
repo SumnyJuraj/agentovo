@@ -1,0 +1,5 @@
+{
+  "name": "agentovo",
+  "description": "Sends Claude Code hook events to the local Agentovo village.",
+  "version": "1.0.0"
+}
