@@ -7,6 +7,7 @@ Every terminal running `claude` becomes a **floating island with a little office
 - [Claude by model](#claude-by-model)
 - [Reasoning effort](#reasoning-effort)
 - [What the agents do](#what-the-agents-do)
+- [The world around them](#the-world-around-them)
 - [Controls](#controls)
 - [Install and uninstall](#install-and-uninstall)
 
@@ -76,7 +77,21 @@ The effort level is read from the latest request in the transcript, so `/effort`
 | 💤 **Sleeping** | Stop | a short celebration 🎉, then into bed: the **lights go out** and `Z`s float up. A new task wakes it up |
 | 👋 / 🌙 | SessionStart / SessionEnd | the island rises from below and Claude reads in the armchair / Claude leaves and the island fades away |
 
-The card under each island shows the current activity, its detail (file, query or command), the elapsed time, tool and file counts, tasks and a short history.
+The card under each island shows the current activity, its detail (file, query or command), tool and file counts, tasks, a short history and a **timeline of the whole session** in that terminal: a coloured strip from the first event until now, the biggest shares (e.g. `✏️ coding 29%`, `💻 terminal 11%`) and red marks where tools failed. Time the model spends writing a tool call counts towards that tool; time before a prompt or stop counts as thinking.
+
+---
+
+## The world around them
+
+- **Room zones** (12×12 tiles): work (desk, retro terminal), library and research (bookshelf, globe, telescope, easel) and rest (armchair, lamp, bed). Contact shadows sit under the furniture, a beam of sun or moonlight comes through the window and moves with the real time of day, and lamps pool warm light on the floor at night.
+- **A living character:** Claude sits down and stands up smoothly, yawns and stretches after waking, slides its reading glasses on, and jumps and scratches its head when something fails.
+- **The cat** naps on the rug, sometimes strolls over to keep Claude company, and curls up on the bed when Claude goes to sleep.
+- **The plant** in the corner grows with every finished task, from a sprout to a flowering bush.
+- **Little Claudes** bring a result scroll back to the big Claude before they vanish.
+- **Island themes** come from the project name, so the same project always looks the same: 🌼 meadow cottage, 🌲 forest cottage, ⛵ sea lighthouse (the beam turns at night), ❄️ winter cabin, 🌳 tree library.
+- **Seasons** follow the real date: snow and icicles in winter, blossoms in spring, fireflies in summer, falling leaves in autumn. Every 15 minutes there's a chance of **rain** (snow in winter), with drops on the window and sometimes a **rainbow** afterwards. Birds fly past the window and across the sky.
+- **Waiting for you:** the island that needs you rises towards the camera and glows, while the others dim.
+- **Rope bridges** connect islands working on the same project, and doves carry `SendMessage` notes across them.
 
 ---
 
@@ -90,6 +105,7 @@ The card under each island shows the current activity, its detail (file, query o
   - `?model=opus`, `?effort=high`, `?act=bash&sub=test`, `?kids=3`: force a model, effort, activity or number of subagents in the demo
   - `?focus=0`: start zoomed in on the first island
   - `?hour=21`: force the hour of day
+  - `?theme=sea`, `?season=winter`, `?weather=rain|snow|rainbow|clear`: force a theme, season or weather
   - `?warm=5`: pre-simulate 5 seconds (for screenshots)
 - The open window reloads itself whenever the app files change.
 - Environment variables: `AGENTOVO_NO_OPEN=1` (don't open a window), `AGENTOVO_PORT` (use a different port).

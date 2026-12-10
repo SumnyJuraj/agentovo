@@ -33,6 +33,7 @@ function hsl(h, s, l) {
 }
 const rgba = (hex, a) => { const [r, g, b] = hex2rgb(hex); return `rgba(${r},${g},${b},${a})`; };
 
+let SEASON = 'summer', RAIN = 0, RAINBOW = 0; // weather: RAIN / RAINBOW fade 0..1
 let NIGHT = 0; // 0 = day, 1 = night
 const T = (c) => mix(c, '#2b2858', NIGHT * 0.3); // night-time interior tint
 
@@ -106,6 +107,42 @@ const FLIES = Array.from({ length: 46 }, () => ({ x: bgR(), y: 0.35 + bgR() * 0.
 const MINI = Array.from({ length: 5 }, () => ({ x: bgR(), y: 0.15 + bgR() * 0.35, s: 0.25 + bgR() * 0.3, p: bgR() * TAU }));
 
 let HOUR = 12, SKYC = skyAt(12);
+// Weather changes every 15 minutes; roughly one slot in six is rainy (snowy in winter), a rainbow follows the rain.
+function weatherTarget() {
+  const q = params.get('weather'); if (q) return q;
+  const slot = Math.floor(Date.now() / 9e5), wet = (k) => hash('wx' + k) % 6 === 0;
+  if (wet(slot)) return SEASON === 'winter' ? 'snow' : 'rain';
+  if (wet(slot - 1) && Date.now() % 9e5 < 3e5 && SEASON !== 'winter' && NIGHT < 0.5) return 'rainbow';
+  return 'clear';
+}
+const PRECIP = [];
+function drawWeather(t, dt) {
+  const wx = weatherTarget(), wet = wx === 'rain' || wx === 'snow';
+  RAIN += ((wet ? 1 : 0) - RAIN) * Math.min(1, dt * 0.5);
+  RAINBOW += ((wx === 'rainbow' ? 1 : 0) - RAINBOW) * Math.min(1, dt * 0.4);
+  // what falls: rain / snow while wet, plus the season's own drift
+  const kind = wx === 'snow' || (SEASON === 'winter' && !wet) ? 'snow' : wet ? 'rain' : SEASON === 'spring' ? 'petal' : SEASON === 'autumn' ? 'leaf' : '';
+  const rate = kind === 'rain' ? 140 * RAIN : kind === 'snow' ? (wet ? 50 * RAIN : 0) + 9 : kind ? 2.2 : 0;
+  for (let k = 0; k < rate * dt * (W / 1400); k++) PRECIP.push({ kind, x: Math.random() * (W + 200) - 100, y: -20, vx: kind === 'rain' ? -60 : (Math.random() - 0.5) * 30, vy: kind === 'rain' ? 620 + Math.random() * 200 : kind === 'snow' ? 30 + Math.random() * 35 : 40 + Math.random() * 30, s: 0.6 + Math.random(), ph: Math.random() * TAU, c: kind === 'leaf' ? ['#e39a3c', '#d9703a', '#f0c040'][Math.floor(Math.random() * 3)] : '#ffb7cf' });
+  if (PRECIP.length > 1500) PRECIP.splice(0, PRECIP.length - 1500);
+  for (let i = PRECIP.length - 1; i >= 0; i--) {
+    const q = PRECIP[i];
+    q.x += (q.vx + (q.kind !== 'rain' ? Math.sin(t * 1.5 + q.ph) * 25 : 0)) * dt; q.y += q.vy * dt;
+    if (q.y > H + 20) { PRECIP.splice(i, 1); continue; }
+    if (q.kind === 'rain') { ctx.strokeStyle = 'rgba(200,215,255,.45)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - 1.5, q.y - 13 * q.s); ctx.stroke(); }
+    else if (q.kind === 'snow') { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(q.x, q.y, 1.4 * q.s + 0.6, 0, TAU); ctx.fill(); }
+    else { ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(t * 2 + q.ph); ctx.fillStyle = q.c; ctx.beginPath(); ctx.ellipse(0, 0, 3.4 * q.s, 1.8 * q.s, 0, 0, TAU); ctx.fill(); ctx.restore(); }
+  }
+}
+// birds crossing the sky now and then during the day
+function drawSkyBirds(t) {
+  if (NIGHT > 0.6) return;
+  const cyc = 38, k = (t % cyc) / cyc; if (k > 0.45) return;
+  const x0 = -60 + (k / 0.45) * (W + 120), y0 = H * 0.2 + Math.sin(Math.floor(t / cyc)) * H * 0.08;
+  ctx.strokeStyle = `rgba(60,50,80,${0.55 * (1 - NIGHT)})`; ctx.lineWidth = 1.5;
+  for (const [dx, dy] of [[0, 0], [-16, 8], [-30, -4], [-44, 10]]) { const f = Math.sin(t * 9 + dx) * 3; const x = x0 + dx, y = y0 + dy; ctx.beginPath(); ctx.moveTo(x - 6, y - f); ctx.quadraticCurveTo(x - 3, y - 3, x, y); ctx.quadraticCurveTo(x + 3, y - 3, x + 6, y - f); ctx.stroke(); }
+}
+
 function drawSky(t) {
   const [c0, c1, c2] = SKYC;
   const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -145,6 +182,12 @@ function drawSky(t) {
       ctx.beginPath(); ctx.arc(x + dx * s, y + dy * s, r * s, 0, TAU); ctx.fill();
     }
   }
+  // rainbow after the rain
+  if (RAINBOW > 0.01) {
+    ctx.lineWidth = 9;
+    ['#ff6b6b', '#ffa94d', '#ffe066', '#8ce99a', '#74c0fc', '#9775fa'].forEach((c, i) => { ctx.strokeStyle = rgba(c, 0.22 * RAINBOW); ctx.beginPath(); ctx.arc(W * 0.62, H * 0.98, H * 0.62 - i * 9, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke(); });
+  }
+  drawSkyBirds(t);
   // hills
   const hills = [
     [0.78, 0.07, mix('#a9c7e8', '#3b3470', NIGHT), 0.9],
@@ -156,6 +199,7 @@ function drawSky(t) {
     for (let x = 0; x <= W + 20; x += 20) ctx.lineTo(x, H * base - Math.sin(x / W * TAU * f + f * 3) * H * amp - Math.sin(x / W * 17 + f) * 6);
     ctx.lineTo(W, H); ctx.fill();
   }
+  if (RAIN > 0.01) { ctx.fillStyle = `rgba(80,90,115,${0.28 * RAIN})`; ctx.fillRect(0, 0, W, H); } // overcast
   // fireflies
   ctx.globalCompositeOperation = 'lighter';
   for (const f of FLIES) {
@@ -212,6 +256,7 @@ const ACT_INFO = {
   thinking: ['💭', 'Thinking', 'between steps and after your message (a dove brings the letter)'],
   sleep: ['💤', 'Sleeping', 'Stop – a quick celebration 🎉, then into bed and the lights go out'],
   bug: ['🐛', 'Bug', 'when a tool fails, a bug crawls around its feet'],
+  world: ['🌦️', 'The world', 'island theme by project · real seasons and weather · the cat and the plant live their own lives · bridges link islands of one project'],
   compact: ['🧹', 'Tidying memory', 'PreCompact – context compaction'],
   arrive: ['👋', 'Arrival', 'SessionStart – a new island, Claude waits in the armchair with a book'],
   leave: ['🌙', 'Leaving', 'SessionEnd / closed terminal – the island fades away'],
@@ -232,6 +277,20 @@ function makeRock(rand) {
   return { L, R, B, tip, left: side(L), right: side(R), crystals, roots };
 }
 
+// Island themes, picked from the project name (the same project always gets the same theme)
+const THEMES = {
+  meadow: { name: 'Meadow cottage', grass: ['#93d56c', '#7cc65a', '#6bb34d'], wall: 'paper' },
+  forest: { name: 'Forest cottage', grass: ['#79b85c', '#5f9e48', '#528c3e'], wall: 'planks', walls: ['#e2c9a2', '#d4b88e', '#8a6a48'] },
+  sea: { name: 'Sea lighthouse', grass: ['#f2dcaa', '#8fd3f0', '#6fc0e6'], wall: 'shiplap', walls: ['#f1f7fc', '#e2eef8', '#5b8fc7'], side: ['#d9b77a', '#c49a5c'] },
+  winter: { name: 'Winter cabin', grass: ['#f4f8ff', '#e3ecf8', '#d2deef'], wall: 'logs', walls: ['#c39263', '#b07f52', '#6e4a30'] },
+  tree: { name: 'Tree library', grass: ['#86c862', '#6cb34f', '#5ca344'], wall: 'vines', walls: ['#d5e8bf', '#c5dcaa', '#6d5a3a'] },
+};
+const THEME_KEYS = Object.keys(THEMES);
+function themeFor(project) { const q = params.get('theme'); return THEMES[q] ? q : THEME_KEYS[hash('theme:' + project) % THEME_KEYS.length]; }
+
+// Season from the real date (or ?season=winter|spring|summer|autumn)
+function seasonNow() { const q = params.get('season'); if (q) return q; const m = new Date().getMonth(); return m === 11 || m < 2 ? 'winter' : m < 5 ? 'spring' : m < 8 ? 'summer' : 'autumn'; }
+
 function createRoom(s) {
   const h = hash(s.key + s.project);
   const rand = rng(h);
@@ -241,15 +300,18 @@ function createRoom(s) {
     let u = 2;
     while (u < 35) { const w = 2.5 + rand() * 2.5; books.push({ shelf, u, w, h: 13 + rand() * 7, c: hsl(rand() * 360, 45 + rand() * 25, 55 + rand() * 15), lean: rand() < 0.1 }); u += w + 0.4; }
   }
+  const theme = themeFor(s.project);
   const flowers = Array.from({ length: 26 }, () => {
     const front = rand() < 0.5;
-    return { x: front ? -M + rand() * (N + 2 * M) : N + 0.1 + rand() * (M - 0.2), y: front ? N + 0.1 + rand() * (M - 0.2) : -M + rand() * (N + 2 * M), c: ['#ff9cc2', '#ffe17a', '#ffffff', '#c7a6ff', '#ff8f7a'][Math.floor(rand() * 5)], tuft: rand() < 0.45 };
+    return { kind: theme === 'sea' ? (rand() < 0.5 ? 'shell' : rand() < 0.5 ? 'star' : 'tuft') : theme === 'forest' && rand() < 0.35 ? 'shroom' : '', x: front ? -M + rand() * (N + 2 * M) : N + 0.1 + rand() * (M - 0.2), y: front ? N + 0.1 + rand() * (M - 0.2) : -M + rand() * (N + 2 * M), c: ['#ff9cc2', '#ffe17a', '#ffffff', '#c7a6ff', '#ff8f7a'][Math.floor(rand() * 5)], tuft: rand() < 0.45 };
   });
   const st = ST.arrive;
   return {
     key: s.key, h, rand, hue,
+    theme, T: THEMES[theme],
+    cat: { x: 4.3, y: 8.0, z: 0, mode: 'sleep', until: performance.now() + 15000 + rand() * 20000, face: 1, tx: 4.3, ty: 8.0 },
     pal: {
-      wallL: hsl(hue, 52, 87), wallR: hsl(hue, 42, 80), trim: hsl(hue, 35, 62), rug: hsl(hue + 160, 50, 72), rug2: hsl(hue + 160, 45, 58),
+      wallL: THEMES[theme].walls ? THEMES[theme].walls[0] : hsl(hue, 52, 87), wallR: THEMES[theme].walls ? THEMES[theme].walls[1] : hsl(hue, 42, 80), trim: THEMES[theme].walls ? THEMES[theme].walls[2] : hsl(hue, 35, 62), rug: hsl(hue + 160, 50, 72), rug2: hsl(hue + 160, 45, 58),
       chair: hsl(hue + 200, 45, 62), arm: hsl(hue + 330, 55, 66),
     },
     books, flowers, rock: makeRock(rand),
@@ -555,16 +617,69 @@ function drawIsland(r, t) {
   }
   ctx.restore();
 
-  // grass slab
-  box(-M, -M, -16, N + 2 * M, N + 2 * M, 16, { top: '#93d56c', py: '#a06e48', px: '#80553a' });
-  ctx.fillStyle = T('#7cc65a');
+  // ground slab (theme + season)
+  let [gTop, gA, gB] = r.T.grass;
+  const season = SEASON, snowy = r.theme === 'winter' || (season === 'winter' && r.theme !== 'sea');
+  if (snowy && r.theme !== 'winter') { gTop = mix(gTop, '#f4f8ff', 0.78); gA = '#eef3fb'; gB = '#dfe7f4'; }
+  if (season === 'autumn' && !snowy && r.theme !== 'sea') { gTop = mix(gTop, '#d9a54a', 0.35); gA = mix(gA, '#c98f3a', 0.35); gB = mix(gB, '#b97f30', 0.35); }
+  const [sA, sB] = r.T.side || ['#a06e48', '#80553a'];
+  box(-M, -M, -16, N + 2 * M, N + 2 * M, 16, { top: gTop, py: sA, px: sB });
+  drawBackDeco(r, t, snowy);
+  ctx.fillStyle = T(gA);
   ctx.save(); planeY(N + M, -M); ctx.fillRect(0, -6, (N + 2 * M) * 16, 6);
   for (let u = 3; u < (N + 2 * M) * 16; u += 7) { ctx.beginPath(); ctx.arc(u, -6, 3.4, 0, TAU); ctx.fill(); }
   ctx.restore();
-  ctx.fillStyle = T('#6bb34d');
+  ctx.fillStyle = T(gB);
   ctx.save(); planeX(N + M, N + M); ctx.fillRect(0, -6, (N + 2 * M) * 16, 6);
   for (let u = 3; u < (N + 2 * M) * 16; u += 7) { ctx.beginPath(); ctx.arc(u, -6, 3.4, 0, TAU); ctx.fill(); }
+  if (snowy) { ctx.fillStyle = 'rgba(220,235,255,.9)'; for (let u = 9; u < (N + 2 * M) * 16; u += 23) { ctx.beginPath(); ctx.moveTo(u - 2, -9); ctx.lineTo(u + 2, -9); ctx.lineTo(u, -15 - (u % 5)); ctx.fill(); } } // icicles
   ctx.restore();
+}
+
+// Things behind the room: pines, a huge library tree, a lighthouse
+function pine(x, y, h, snowy, t) {
+  const [px, py] = P(x, y);
+  ctx.fillStyle = T('#6d4b37'); ctx.fillRect(px - 3, py - 16, 6, 16);
+  for (let k = 0; k < 4; k++) {
+    const w = 26 - k * 5, y0 = py - 12 - k * (h - 20) / 4, y1 = y0 - (h - 20) / 3, sw = Math.sin(t * 0.8 + x) * k * 0.6;
+    ctx.fillStyle = T(['#3f7a46', '#4a8a50', '#55995a', '#61a864'][k]); ctx.beginPath(); ctx.moveTo(px - w, y0); ctx.lineTo(px + w, y0); ctx.lineTo(px + sw, y1); ctx.fill();
+    if (snowy) { ctx.fillStyle = 'rgba(245,250,255,.95)'; ctx.beginPath(); ctx.moveTo(px - w * 0.55 + sw * 0.5, y0 - (y0 - y1) * 0.45); ctx.lineTo(px + w * 0.55 + sw * 0.5, y0 - (y0 - y1) * 0.45); ctx.lineTo(px + sw, y1); ctx.fill(); }
+  }
+}
+function drawBackDeco(r, t, snowy) {
+  if (r.theme === 'forest' || r.theme === 'winter') {
+    for (const [x, y, h] of [[-0.65, -0.65, 200], [-0.65, 3.4, 165], [3.6, -0.65, 175], [-0.65, 8.6, 150], [8.8, -0.65, 155]]) pine(x, y, h, snowy, t);
+  }
+  if (r.theme === 'tree') { // a huge old tree hugging the back corner, its canopy over the roof
+    const [px, py] = P(-0.62, -0.62);
+    const g = ctx.createLinearGradient(px - 40, 0, px + 40, 0); g.addColorStop(0, T('#5c4030')); g.addColorStop(0.5, T('#7d5a40')); g.addColorStop(1, T('#4d3526'));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(px - 44, py); ctx.quadraticCurveTo(px - 24, py - 110, px - 30, py - 210); ctx.lineTo(px + 30, py - 210); ctx.quadraticCurveTo(px + 24, py - 110, px + 44, py); ctx.fill();
+    ctx.strokeStyle = T('#5c4030'); ctx.lineWidth = 9; ctx.lineCap = 'round';
+    for (const [dx, ex, ey] of [[-1, -120, -235], [1, 130, -228], [-1, -60, -262], [1, 70, -265]]) { ctx.beginPath(); ctx.moveTo(px + dx * 10, py - 190); ctx.quadraticCurveTo(px + ex * 0.4, py - 225, px + ex, py + ey + 210 - 210); ctx.stroke(); }
+    ctx.lineCap = 'butt';
+    const leaf = mix(SEASON === 'autumn' ? '#e39a3c' : '#5fae4f', '#2f3f5a', NIGHT * 0.35);
+    for (const [dx, dy, rr, k] of [[-150, -230, 46, 0], [-95, -262, 56, 1], [-25, -282, 62, 2], [55, -270, 58, 1], [130, -238, 50, 0], [0, -238, 64, 2], [-70, -222, 48, 0], [90, -215, 44, 0]]) {
+      ctx.fillStyle = T(k === 2 ? lt(leaf, 0.12) : k ? leaf : dk(leaf, 0.12)); ctx.beginPath(); ctx.arc(px + dx + Math.sin(t * 0.7 + dx) * 2, py + dy, rr, 0, TAU); ctx.fill();
+      if (snowy) { ctx.fillStyle = 'rgba(245,250,255,.85)'; ctx.beginPath(); ctx.ellipse(px + dx, py + dy - rr * 0.62, rr * 0.7, rr * 0.3, 0, Math.PI, TAU); ctx.fill(); }
+    }
+    for (let k = 0; k < 9; k++) { const a = k * 2.3; ctx.fillStyle = T(['#ff8fab', '#ffd36b', '#fff3b0'][k % 3]); ctx.beginPath(); ctx.arc(px + Math.cos(a) * 130, py - 245 + Math.sin(a * 1.7) * 28, 3, 0, TAU); ctx.fill(); }
+  }
+  if (r.theme === 'sea') { // lighthouse on the right tip of the island
+    const [px, py] = P(N + 0.42, -0.42);
+    for (let k = 0; k < 6; k++) { const y0 = py - k * 26, w0 = 15 - k * 1.3, w1 = 15 - (k + 1) * 1.3; ctx.fillStyle = T(k % 2 ? '#e0435a' : '#fbf6ef'); ctx.beginPath(); ctx.moveTo(px - w0, y0); ctx.lineTo(px + w0, y0); ctx.lineTo(px + w1, y0 - 26); ctx.lineTo(px - w1, y0 - 26); ctx.fill(); }
+    const ty = py - 156;
+    ctx.fillStyle = T('#3a3550'); ctx.fillRect(px - 11, ty - 3, 22, 4);
+    ctx.fillStyle = mix('#fff6c8', '#ffe08a', NIGHT); ctx.fillRect(px - 8, ty - 17, 16, 14);
+    ctx.fillStyle = T('#e0435a'); ctx.beginPath(); ctx.moveTo(px - 11, ty - 17); ctx.lineTo(px + 11, ty - 17); ctx.lineTo(px, ty - 30); ctx.fill();
+    if (NIGHT > 0.2) { // rotating beam
+      ctx.globalCompositeOperation = 'lighter';
+      const a = t * 0.9, len = 260, dir = Math.cos(a);
+      ctx.fillStyle = `rgba(255,240,170,${0.16 * NIGHT * Math.abs(dir)})`;
+      ctx.beginPath(); ctx.moveTo(px, ty - 10); ctx.lineTo(px + dir * len, ty - 10 - 26); ctx.lineTo(px + dir * len, ty - 10 + 26); ctx.fill();
+      glow(px, ty - 10, 40, '#ffe9a0', 0.5 * NIGHT);
+      ctx.globalCompositeOperation = 'source-over';
+    }
+  }
 }
 
 function drawFloor(r, t, v) {
@@ -619,6 +734,45 @@ function drawFloor(r, t, v) {
   ctx.restore();
 }
 
+function wallPattern(r, col, left, t) {
+  const Wd = N * 16;
+  switch (r.T.wall) {
+    case 'planks':
+      ctx.fillStyle = rgba(T(dk(col, 0.25)), 0.55);
+      for (let u = 11; u < Wd; u += 12) ctx.fillRect(u, 30, 0.9, WH - 30);
+      ctx.fillStyle = rgba(T(dk(col, 0.3)), 0.5);
+      for (let k = 0; k < 9; k++) { ctx.beginPath(); ctx.ellipse(((k * 47) % Wd) + 5, 40 + ((k * 29) % 70), 1.6, 1, 0, 0, TAU); ctx.fill(); }
+      break;
+    case 'shiplap':
+      ctx.fillStyle = rgba(T(dk(col, 0.12)), 0.8);
+      for (let z = 38; z < WH; z += 9) ctx.fillRect(0, z, Wd, 0.8);
+      ctx.fillStyle = rgba(T('#5b8fc7'), 0.55); ctx.fillRect(0, 96, Wd, 3);
+      break;
+    case 'logs':
+      for (let z = 0; z < WH; z += 10) {
+        ctx.fillStyle = T(z % 20 ? col : dk(col, 0.06)); ctx.fillRect(0, z, Wd, 10);
+        ctx.fillStyle = rgba(T(lt(col, 0.25)), 0.7); ctx.fillRect(0, z + 7.5, Wd, 1.6);
+        ctx.fillStyle = rgba(T(dk(col, 0.4)), 0.8); ctx.fillRect(0, z, Wd, 1);
+        ctx.fillStyle = T(lt(col, 0.18)); ctx.beginPath(); ctx.arc(left ? 1 : Wd - 1, z + 5, 4.6, 0, TAU); ctx.fill();
+        ctx.strokeStyle = rgba(T(dk(col, 0.3)), 0.6); ctx.lineWidth = 0.5; ctx.beginPath(); ctx.arc(left ? 1 : Wd - 1, z + 5, 2.4, 0, TAU); ctx.stroke();
+      }
+      break;
+    case 'vines':
+      for (let k = 0; k < 7; k++) {
+        const u0 = 12 + k * (Wd / 7);
+        ctx.strokeStyle = rgba(T('#5a9a46'), 0.7); ctx.lineWidth = 1.2; ctx.beginPath();
+        for (let z = WH; z > 34 + (k % 3) * 14; z -= 4) ctx.lineTo(u0 + Math.sin(z * 0.12 + k) * 3, z);
+        ctx.stroke();
+        ctx.fillStyle = rgba(T('#6cbf4f'), 0.85);
+        for (let z = WH - 4; z > 40 + (k % 3) * 14; z -= 9) { const u = u0 + Math.sin(z * 0.12 + k) * 3; ctx.beginPath(); ctx.ellipse(u + (z % 18 ? 3 : -3), z, 2.6, 1.5, z % 18 ? 0.5 : -0.5, 0, TAU); ctx.fill(); }
+      }
+      break;
+    default: // paper: stripes on the left wall, dots on the right
+      if (left) { ctx.fillStyle = rgba(T(lt(col, 0.5)), 0.6); for (let u = 6; u < Wd; u += 16) ctx.fillRect(u, 30, 6, WH - 34); }
+      else { ctx.fillStyle = rgba(T(lt(col, 0.5)), 0.7); for (let u = 8; u < Wd; u += 13) for (let z = 40; z < WH - 6; z += 13) { ctx.beginPath(); ctx.arc(u + ((z / 13) % 2) * 6, z, 1.6, 0, TAU); ctx.fill(); } }
+  }
+}
+
 function drawWalls(r, t, v) {
   const { wallL, wallR, trim } = r.pal;
   box(-0.4, -0.4, 0, N + 0.4, 0.4, WH, { top: lt(trim, 0.3), py: wallR, px: trim });
@@ -626,12 +780,13 @@ function drawWalls(r, t, v) {
 
   // left wall: striped wallpaper, wainscoting
   ctx.save(); planeX(0, N);
-  ctx.fillStyle = rgba(T(lt(wallL, 0.5)), 0.6);
-  for (let u = 6; u < N * 16; u += 16) ctx.fillRect(u, 30, 6, WH - 34);
-  ctx.fillStyle = T(dk(wallL, 0.12)); ctx.fillRect(0, 0, N * 16, 30);
-  ctx.fillStyle = T(dk(wallL, 0.25)); ctx.fillRect(0, 28, N * 16, 3); ctx.fillRect(0, 0, N * 16, 4);
-  ctx.strokeStyle = rgba(T(dk(wallL, 0.3)), 0.4); ctx.lineWidth = 0.8;
-  for (let u = 10; u < N * 16; u += 20) { ctx.strokeRect(u, 7, 14, 17); }
+  wallPattern(r, wallL, true, t);
+  if (r.T.wall !== 'logs') { ctx.fillStyle = T(dk(wallL, 0.12)); ctx.fillRect(0, 0, N * 16, 30); }
+  if (r.T.wall !== 'logs') {
+    ctx.fillStyle = T(dk(wallL, 0.25)); ctx.fillRect(0, 28, N * 16, 3); ctx.fillRect(0, 0, N * 16, 4);
+    ctx.strokeStyle = rgba(T(dk(wallL, 0.3)), 0.4); ctx.lineWidth = 0.8;
+    for (let u = 10; u < N * 16; u += 20) { ctx.strokeRect(u, 7, 14, 17); }
+  }
   // painting above the desk (landscape)
   const pu = (N - 6.4) * 16, pw = 32;
   ctx.fillStyle = T('#a0703c'); ctx.fillRect(pu - 2, 64, pw + 4, 30);
@@ -655,10 +810,11 @@ function drawWalls(r, t, v) {
 
   // right wall: dots, window, chalkboard, portal
   ctx.save(); planeY(0, 0);
-  ctx.fillStyle = rgba(T(lt(wallR, 0.5)), 0.7);
-  for (let u = 8; u < N * 16; u += 13) for (let z = 40; z < WH - 6; z += 13) { ctx.beginPath(); ctx.arc(u + ((z / 13) % 2) * 6, z, 1.6, 0, TAU); ctx.fill(); }
-  ctx.fillStyle = T(dk(wallR, 0.12)); ctx.fillRect(0, 0, N * 16, 30);
-  ctx.fillStyle = T(dk(wallR, 0.25)); ctx.fillRect(0, 28, N * 16, 3); ctx.fillRect(0, 0, N * 16, 4);
+  wallPattern(r, wallR, false, t);
+  if (r.T.wall !== 'logs') {
+    ctx.fillStyle = T(dk(wallR, 0.12)); ctx.fillRect(0, 0, N * 16, 30);
+    ctx.fillStyle = T(dk(wallR, 0.25)); ctx.fillRect(0, 28, N * 16, 3); ctx.fillRect(0, 0, N * 16, 4);
+  }
 
   // window
   const wu = 40, ww = 38, wz = 46, wh = 50;
@@ -675,11 +831,14 @@ function drawWalls(r, t, v) {
     const cx = wu + ((t * 3) % (ww + 20)) - 10;
     for (const [dx, dz, rr] of [[0, 30, 5], [5, 32, 6], [10, 30, 4.5]]) { ctx.beginPath(); ctx.arc(cx + dx, wz + dz, rr, 0, TAU); ctx.fill(); }
   }
+  if (RAIN > 0.05) { ctx.fillStyle = `rgba(210,225,255,${0.6 * RAIN})`; for (let k = 0; k < 12; k++) { const u = wu + 2 + ((k * 11.3) % (ww - 4)), z = wz + wh - ((t * (9 + k % 4 * 4) + k * 17) % wh); ctx.beginPath(); ctx.ellipse(u, z, 0.9, 1.4, 0, 0, TAU); ctx.fill(); ctx.fillRect(u - 0.3, z, 0.6, 3); } }
+  if (NIGHT < 0.6 && (t % 21) < 2.2) { const k = (t % 21) / 2.2, bu = wu - 4 + k * (ww + 8), bz = wz + 30 + Math.sin(k * 6) * 4, f = Math.sin(t * 18) * 2; ctx.strokeStyle = 'rgba(50,40,70,.8)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bu - 3, bz + f); ctx.lineTo(bu, bz); ctx.lineTo(bu + 3, bz + f); ctx.stroke(); } // a bird flies past
   ctx.fillStyle = T('#8a5a35'); ctx.fillRect(wu + ww / 2 - 1, wz, 2, wh); ctx.fillRect(wu, wz + wh / 2 - 1, ww, 2);
   ctx.fillStyle = T('#f29fb8');
   ctx.beginPath(); ctx.moveTo(wu - 6, wz + wh + 6); ctx.quadraticCurveTo(wu + 4, wz + 30, wu - 2, wz - 2); ctx.lineTo(wu - 8, wz - 2); ctx.fill();
   ctx.beginPath(); ctx.moveTo(wu + ww + 6, wz + wh + 6); ctx.quadraticCurveTo(wu + ww - 4, wz + 30, wu + ww + 2, wz - 2); ctx.lineTo(wu + ww + 8, wz - 2); ctx.fill();
   ctx.fillStyle = T('#a0703c'); ctx.fillRect(wu - 8, wz - 6, ww + 16, 3);
+  if (SEASON === 'winter' || r.theme === 'winter') { ctx.fillStyle = '#f6f9ff'; ctx.fillRect(wu - 8, wz - 3, ww + 16, 2); ctx.fillRect(wu, wz, ww, 3); }
 
   // chalkboard with tasks
   const bu = 84, bw = 46, bz = 34, bh = 50;
@@ -905,33 +1064,31 @@ function furniture(r, t, v) {
   // ── front-left corner: the growing plant (grows with finished tasks) ──
   add(12.0, () => drawGrowingPlant(r, t, 0.75, 10.75));
 
-  // cat sleeping on the rug
-  add(11.3, () => {
-    const [cx, cy] = P(3.9, 7.4);
-    const alert = active === 'asking';
-    ctx.fillStyle = 'rgba(50,25,60,.18)'; ctx.beginPath(); ctx.ellipse(cx, cy, 11, 4, 0, 0, TAU); ctx.fill();
-    ctx.fillStyle = T('#f0a35e');
-    ctx.strokeStyle = T('#f0a35e'); ctx.lineWidth = 3; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(cx + 8, cy - 2); ctx.quadraticCurveTo(cx + 15, cy - 4 + Math.sin(t * 1.6) * 3, cx + 12, cy - 9 + Math.sin(t * 1.6) * 2); ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(cx, cy - 4, 10, 6, 0, 0, TAU); ctx.fill();
-    const hy = alert ? cy - 12 : cy - 6;
-    ctx.beginPath(); ctx.arc(cx - 8, hy, 5, 0, TAU); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(cx - 12, hy - 2); ctx.lineTo(cx - 11, hy - 8); ctx.lineTo(cx - 8, hy - 4); ctx.moveTo(cx - 7, hy - 4); ctx.lineTo(cx - 4, hy - 8); ctx.lineTo(cx - 4, hy - 2); ctx.fill();
-    ctx.fillStyle = T('#d9874a'); ctx.fillRect(cx - 2, cy - 9, 2, 5); ctx.fillRect(cx + 3, cy - 9, 2, 5);
-    ctx.strokeStyle = '#3a2440'; ctx.lineWidth = 0.8;
-    if (alert) { ctx.fillStyle = '#3a2440'; ctx.fillRect(cx - 11, hy - 1, 1.2, 1.6); ctx.fillRect(cx - 7, hy - 1, 1.2, 1.6); }
-    else { ctx.beginPath(); ctx.arc(cx - 10, hy, 1, 0.2, Math.PI - 0.2); ctx.moveTo(cx - 5, hy); ctx.arc(cx - 6, hy, 1, 0.2, Math.PI - 0.2); ctx.stroke(); }
-    ctx.lineCap = 'butt';
-  });
+  // the cat: naps on the rug, sometimes walks over to Claude, sleeps on the bed with it at night
+  const cat = r.cat;
+  add(cat.x + cat.y + 0.02, () => drawCat(cat, t, active === 'asking'));
 
   // lanterns and flowers along the island edge
   add(30, () => {
+    const snowy = r.theme === 'winter' || (SEASON === 'winter' && r.theme !== 'sea');
     for (const f of r.flowers) {
       const [x, y] = P(f.x, f.y);
+      if (snowy) { ctx.fillStyle = 'rgba(250,252,255,.95)'; ctx.beginPath(); ctx.ellipse(x, y - 1, 4 + (f.x * 7 % 3), 2, 0, Math.PI, TAU); ctx.fill(); continue; }
+      if (f.kind === 'shell') { ctx.fillStyle = T('#ffd9cf'); ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, 3.4, Math.PI * 1.1, Math.PI * 1.9); ctx.fill(); ctx.strokeStyle = 'rgba(200,120,110,.6)'; ctx.lineWidth = 0.4; for (let k = -1; k <= 1; k++) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + k * 2, y - 3); ctx.stroke(); } continue; }
+      if (f.kind === 'star') { ctx.fillStyle = T('#ff9a6a'); ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 1.2 : 3; ctx.lineTo(x + Math.cos(a) * rr, y - 2 + Math.sin(a) * rr * 0.6); } ctx.fill(); continue; }
+      if (f.kind === 'shroom') { ctx.fillStyle = '#f4ead8'; ctx.fillRect(x - 0.8, y - 4, 1.6, 4); ctx.fillStyle = T('#e0435a'); ctx.beginPath(); ctx.ellipse(x, y - 4, 3.6, 2.4, 0, Math.PI, TAU); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillRect(x - 1.8, y - 5.4, 1, 1); ctx.fillRect(x + 1, y - 5.8, 1, 1); continue; }
       if (f.tuft) { ctx.strokeStyle = T('#5aa642'); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x - 2, y); ctx.lineTo(x - 3, y - 4); ctx.moveTo(x, y); ctx.lineTo(x, y - 5); ctx.moveTo(x + 2, y); ctx.lineTo(x + 3, y - 4); ctx.stroke(); }
       else { ctx.strokeStyle = T('#5aa642'); ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 4); ctx.stroke(); ctx.fillStyle = T(f.c); ctx.beginPath(); ctx.arc(x, y - 5, 1.8, 0, TAU); ctx.fill(); ctx.fillStyle = '#ffe9a0'; ctx.fillRect(x - 0.5, y - 5.5, 1, 1); }
     }
+    if (snowy) { // a little snowman at the front
+      const [sx, sy] = P(2.2, N + 0.45);
+      ctx.fillStyle = '#fbfdff'; ctx.beginPath(); ctx.arc(sx, sy - 6, 6.5, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(sx, sy - 16, 4.6, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#3a2440'; ctx.fillRect(sx - 2, sy - 17.5, 1, 1); ctx.fillRect(sx + 1, sy - 17.5, 1, 1);
+      ctx.fillStyle = '#ff9a4a'; ctx.beginPath(); ctx.moveTo(sx, sy - 16); ctx.lineTo(sx + 4.5, sy - 15.2); ctx.lineTo(sx, sy - 14.8); ctx.fill();
+      ctx.fillStyle = '#e0435a'; ctx.fillRect(sx - 4.4, sy - 12.6, 8.8, 1.8);
+    }
     for (const [x, y] of [[-M + 0.35, N + M - 0.35], [N + M - 0.35, N + M - 0.35], [N + M - 0.35, -M + 0.35]]) {
+      if (r.theme === 'sea' && y < 0) continue;                         // the lighthouse stands there
       const [lx, ly] = P(x, y);
       ctx.fillStyle = T('#5c4a5e'); ctx.fillRect(lx - 1, ly - 26, 2, 26);
       ctx.fillStyle = T('#3f3346'); ctx.fillRect(lx - 4, ly - 34, 8, 2);
@@ -939,6 +1096,51 @@ function furniture(r, t, v) {
     }
   });
   return L;
+}
+
+function updateCat(r, dt, now, a, inBed) {
+  const c = r.cat, home = [4.3, 8.0], bed = [11.15, 8.3];
+  let goal = null;
+  if (inBed) goal = bed;                                                // bedtime together
+  else if (c.mode === 'bed') { c.mode = 'home'; c.z = 0; }
+  if (!inBed) {
+    if (c.mode === 'sleep' && now > c.until) c.mode = 'visit';
+    if (c.mode === 'visit') goal = [clamp(r.x + 0.9, 0.6, N - 0.6), clamp(r.y + 0.8, 0.6, N - 0.6)];
+    if (c.mode === 'sit') { if (now > c.until || Math.hypot(r.x + 0.9 - c.x, r.y + 0.8 - c.y) > 1.2) c.mode = 'home'; }
+    if (c.mode === 'home') goal = home;
+  }
+  if (goal) {
+    const dx = goal[0] - c.x, dy = goal[1] - c.y, d = Math.hypot(dx, dy);
+    if (d > 0.06) { const k = Math.min(1, 1.3 * dt / d); c.x += dx * k; c.y += dy * k; c.walking = true; c.face = dx - dy > 0 ? 1 : -1; c.z = 0; }
+    else {
+      c.walking = false;
+      if (inBed) { c.mode = 'bed'; c.z = 22; }
+      else if (c.mode === 'visit') { c.mode = 'sit'; c.until = now + 12000 + Math.random() * 8000; }
+      else if (c.mode === 'home') { c.mode = 'sleep'; c.until = now + 30000 + Math.random() * 45000; }
+    }
+  } else c.walking = false;
+}
+function drawCat(c, t, alert) {
+  const [cx, cy] = P(c.x, c.y, c.z || 0);
+  const sleeping = (c.mode === 'sleep' || c.mode === 'bed') && !alert, sitting = c.mode === 'sit' && !c.walking;
+  ctx.save(); ctx.translate(cx, cy); if (c.face < 0) ctx.scale(-1, 1);
+  ctx.fillStyle = 'rgba(50,25,60,.18)'; ctx.beginPath(); ctx.ellipse(0, 0, 11, 4, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = T('#f0a35e'); ctx.strokeStyle = T('#f0a35e'); ctx.lineWidth = 3; ctx.lineCap = 'round';
+  const step = c.walking ? Math.sin(t * 14) : 0;
+  if (c.walking || sitting) { // legs
+    ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(-5, -4); ctx.lineTo(-5 + step * 2, 0); ctx.moveTo(4, -4); ctx.lineTo(4 - step * 2, 0); ctx.stroke(); ctx.lineWidth = 3;
+  }
+  const by = c.walking ? -7 : sitting ? -6 : -4, hy = sleeping ? -6 : sitting ? -15 : -12;
+  ctx.beginPath(); ctx.moveTo(-8, by + 1); ctx.quadraticCurveTo(-16, by - 4 + Math.sin(t * (c.walking ? 6 : 1.6)) * 3, -13, by - 10 + Math.sin(t * 1.6) * 2); ctx.stroke(); // tail
+  ctx.beginPath(); ctx.ellipse(0, by, sitting ? 7 : 10, 6, 0, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(8, hy, 5, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(4, hy - 2); ctx.lineTo(5, hy - 8); ctx.lineTo(8, hy - 4); ctx.moveTo(9, hy - 4); ctx.lineTo(12, hy - 8); ctx.lineTo(12, hy - 2); ctx.fill();
+  ctx.fillStyle = T('#d9874a'); ctx.fillRect(-2, by - 5, 2, 5); ctx.fillRect(3, by - 5, 2, 5);
+  ctx.strokeStyle = '#3a2440'; ctx.lineWidth = 0.8;
+  if (!sleeping) { ctx.fillStyle = '#3a2440'; ctx.fillRect(6, hy - 1, 1.2, 1.6); ctx.fillRect(10, hy - 1, 1.2, 1.6); }
+  else { ctx.beginPath(); ctx.arc(6.5, hy, 1, 0.2, Math.PI - 0.2); ctx.moveTo(11, hy); ctx.arc(10, hy, 1, 0.2, Math.PI - 0.2); ctx.stroke(); }
+  ctx.lineCap = 'butt'; ctx.restore();
+  if (sleeping && (t % 3) < 1.6) { ctx.fillStyle = 'rgba(160,180,255,.7)'; ctx.font = '600 6px Fredoka, sans-serif'; ctx.fillText('z', cx + 8, cy - 14 - (t % 3) * 4); }
 }
 
 // Retro terminal content (screen plane: u 2–22, v 42–70, v goes up)
@@ -1197,10 +1399,11 @@ function drawRoom(r, t, dt, now) {
   drawFloor(r, t, v);
   drawWalls(r, t, v);
 
-  const items = furniture(r, t, v);
   const st = stationFor(a, s.sub);
   const atStation = !r.walking && !st.wander;
   const inBed = atStation && !!st.bed;
+  updateCat(r, dt, now, a, inBed);
+  const items = furniture(r, t, v);
   const [cx, cy] = inBed ? P(10.87, 7.95, 17) : P(r.x, r.y, r.sitZ);
   const waking = now < r.wakeUntil, oops = r.bug && now - r.bug.t0 < 1600;
   const pose = waking ? 'stretch' : r.walking ? 'walk' : oops ? 'scratch' : (a === 'thinking' && now < r.letterUntil ? 'letter' : st.pose);
@@ -1311,7 +1514,7 @@ function sync(now) {
       const prevAct = r.lastAct;
       r.seq = s.seq; r.recvAt = now; r.lastAct = s.act;
       if (s.act === 'thinking' && s.sub === 'prompt' && prevAct !== undefined) { r.bird = { t0: now }; r.letterUntil = now + 4500; }
-      if (s.act === 'magic' && s.sub === 'mail') r.bird = { t0: now - 1900 };
+      if (s.act === 'magic' && s.sub === 'mail') { r.bird = { t0: now - 1900 }; r.bridgeDove = now; }
       if (s.act === 'bash' && s.phase === 'pre' && (s.sub === 'push' || s.sub === 'deploy') && prevAct !== undefined) r.flyers.push({ type: s.sub === 'push' ? 'plane' : 'rocket', t0: now + 900 });
     }
   }
@@ -1520,6 +1723,40 @@ function roomAlpha(r, now) {
 
 function toggleFocus(key) { focusKey = focusKey === key ? null : key; }
 
+// Rope bridges link islands that work on the same project; doves carry messages across.
+function bridgePairs(lay) {
+  const pairs = [], byProj = new Map();
+  for (const L of lay) { const k = L.r.data.project; if (!byProj.has(k)) byProj.set(k, []); byProj.get(k).push(L); }
+  for (const g of byProj.values()) for (let i = 0; i + 1 < g.length; i++) pairs.push([g[i], g[i + 1]]);
+  return pairs;
+}
+function drawBridges(lay, cam, t, now) {
+  const pairs = bridgePairs(lay); if (!pairs.length) return;
+  ctx.save();
+  if (cam.e) { ctx.translate(cam.ax, cam.ay); ctx.scale(cam.m, cam.m); ctx.translate(-cam.bx, -cam.by); }
+  for (const [A, B] of pairs) {
+    const [L1, L2] = A.x <= B.x ? [A, B] : [B, A];
+    const bob = (L) => Math.sin(t * 0.6 + L.r.phase) * 4 * L.s;
+    const a = [L1.x + 150 * L1.s, L1.y + 150 * L1.s + bob(L1)], b = [L2.x - 150 * L2.s, L2.y + 150 * L2.s + bob(L2)]; // anchored in the rock under the grass
+    const sc = (L1.s + L2.s) / 2, sag = Math.max(18, Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.16) + Math.sin(t * 1.1) * 2;
+    const pt = (k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k) + Math.sin(k * Math.PI) * sag];
+    ctx.globalAlpha = Math.min(roomAlpha(L1.r, now), roomAlpha(L2.r, now)) * (cam.key ? 1 - cam.e : 1) * Math.min(L1.fade ?? 1, L2.fade ?? 1);
+    if (ctx.globalAlpha < 0.02) continue;
+    for (let k = 0.02; k < 0.99; k += 0.045) { const [x, y] = pt(k); ctx.fillStyle = T(k * 100 % 9 < 4.5 ? '#a87a50' : '#8a5a35'); ctx.fillRect(x - 3 * sc, y - 1.5 * sc, 6 * sc, 5 * sc); }
+    ctx.strokeStyle = T('#d9b77a'); ctx.lineWidth = 1.4 * sc;
+    for (const off of [-14, -12]) { ctx.beginPath(); for (let k = 0; k <= 1.001; k += 0.05) { const [x, y] = pt(k); ctx[k ? 'lineTo' : 'moveTo'](x, y + off * sc * (off === -14 ? 1 : 0.15)); } ctx.stroke(); }
+    ctx.lineWidth = 0.8 * sc; for (let k = 0.05; k < 0.99; k += 0.09) { const [x, y] = pt(k); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 14 * sc); ctx.stroke(); }
+    for (const [x, y] of [a, b]) { ctx.fillStyle = T('#6d4b37'); ctx.fillRect(x - 2 * sc, y - 18 * sc, 4 * sc, 20 * sc); }
+    // a dove carries the message along the bridge
+    for (const [from, to] of [[L1, L2], [L2, L1]]) {
+      const d = from.r.bridgeDove; if (!d || now - d > 2600) continue;
+      const k = ease((now - d) / 2600), kk = from === L1 ? k : 1 - k, [x, y] = pt(kk);
+      ctx.globalAlpha = 1; drawBird(x, y - 34 * sc - Math.sin(k * Math.PI) * 30, t, from !== L1);
+    }
+  }
+  ctx.restore();
+}
+
 // Camera: smooth zoom from the overview into one room (and back).
 // The whole world is scaled around the focused island, so neighbours fly off-screen.
 let zoomP = 0, camKey = null;
@@ -1598,7 +1835,7 @@ function step(nowMs) {
   const t = nowMs / 1000;
   const d = new Date();
   HOUR = hourOverride ?? d.getHours() + d.getMinutes() / 60;
-  NIGHT = nightAt(HOUR); SKYC = skyAt(HOUR);
+  NIGHT = nightAt(HOUR); SKYC = skyAt(HOUR); SEASON = seasonNow();
 
   if (demo) demoTick(nowMs);
   sync(nowMs);
@@ -1612,11 +1849,12 @@ function step(nowMs) {
   lastLayout = lay;
   for (const L of lay) { const r = L.r; r.lift = (r.lift || 0) + ((r.vact === 'asking' ? 1 : 0) - (r.lift || 0)) * Math.min(1, dt * 3); }
   const maxLift = lay.reduce((m, L) => Math.max(m, L.r.lift), 0);
-  for (const L of lay) { const k = L.r.lift; L.s *= 1 + 0.08 * k; L.y -= 30 * k * L.s; L.fade = 1 - 0.45 * Math.max(0, maxLift - k); }
+  for (const L of lay) { const k = L.r.lift; L.s *= 1 + 0.08 * k; L.y -= 30 * k * L.s; L.fade = 1 - 0.2 * Math.max(0, maxLift - k); L.dim = 0.3 * Math.max(0, maxLift - k); }
   lay.sort((a, b) => a.r.lift - b.r.lift);                            // the lifted island is drawn on top
   const cam = camera(lay, dt);
   // the focused room is drawn last so it stays on top while zooming
   const order = cam.key ? [...lay.filter((L) => L.r.key !== cam.key), ...lay.filter((L) => L.r.key === cam.key)] : lay;
+  drawBridges(lay, cam, t, nowMs);
   for (const L of order) {
     const r = L.r;
     updateRoom(r, t, dt, nowMs);
@@ -1632,8 +1870,14 @@ function step(nowMs) {
     ctx.scale(L.s, L.s);
     if (r.lift > 0.02) { ctx.globalCompositeOperation = 'lighter'; glow(0, 60, 330, '#ffcf6b', 0.28 * r.lift * (0.75 + 0.25 * Math.sin(t * 3))); ctx.globalCompositeOperation = 'source-over'; }
     try { drawRoom(r, t, dt, nowMs); } catch (err) { reportError(err); }
+    if (L.dim > 0.01) { // dim the others with a dusky veil in the island's silhouette (stays opaque, unlike lowering alpha)
+      const k = r.rock;
+      ctx.globalAlpha = L.dim * roomAlpha(r, nowMs);
+      poly([k.L, P(-M, N + M, 0), P(-M, N - 0.5, 0), P(-0.4, N, WH), P(-0.4, -0.4, WH), P(N, -0.4, WH), P(N - 0.5, -M, 0), P(N + M, -M, 0), k.R, ...k.right, k.tip, ...[...k.left].reverse()], 'rgb(40,36,80)');
+    }
     ctx.restore();
   }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); drawWeather(t, dt);
   updateCards(lay.map((L) => {
     if (!cam.e) return L;
     const [x, y] = camPt(cam, L.x, L.y);
