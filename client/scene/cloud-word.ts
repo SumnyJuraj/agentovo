@@ -17,6 +17,7 @@ type Puff = { x: number; y: number; r: number; p: number; wind: number; lift: nu
 type Lettering = { puffs: Puff[]; aspect: number };
 
 let lettering: Lettering | null = null;
+const calmWords = new Map<string, OffscreenCanvas>();
 
 // Puffs on a jittered grid inside the letters; puffs on a top edge are larger, for the bumpy top of a cloud.
 function sample(): Lettering {
@@ -77,6 +78,33 @@ export function drawCloudWord(g: CanvasRenderingContext2D, t: number, w: number,
     [mix(body, '#8a83c0', 0.45), 0.45],
     [body, 0],
   ];
+  if (still) {
+    const key = `${Math.ceil(unit)}:${Math.ceil(unit * aspect)}:${Math.ceil(sky.night * 20)}`;
+    let canvas = calmWords.get(key);
+    if (!canvas) {
+      canvas = new OffscreenCanvas(Math.ceil(unit * aspect + unit * 0.1), Math.ceil(unit * 1.2));
+      const cg = canvas.getContext('2d');
+      if (!cg) throw new Error('2d context unavailable');
+      const x0 = canvas.width / 2;
+      const y0 = canvas.height / 2;
+      for (const [color, drop] of passes) {
+        cg.fillStyle = rgba(color, 0.8 - sky.night * 0.4);
+        cg.beginPath();
+        for (const q of puffs) {
+          const x = x0 + q.x * unit;
+          const r = q.r * unit;
+          const y = y0 + q.y * unit + r * drop;
+          cg.moveTo(x + r, y);
+          cg.arc(x, y, r, 0, TAU);
+        }
+        cg.fill();
+      }
+      calmWords.set(key, canvas);
+      if (calmWords.size > 8) calmWords.delete(calmWords.keys().next().value ?? key);
+    }
+    g.drawImage(canvas, cx - canvas.width / 2, cy - canvas.height / 2);
+    return;
+  }
   for (const [color, drop] of passes) {
     g.fillStyle = rgba(color, 0.8 - sky.night * 0.4);
     g.beginPath();
