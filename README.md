@@ -1,99 +1,103 @@
-# 🏡 Agentovo – rozprávková dedinka agentov
+# 🏡 Agentovo – a fairy-tale village of your agents
 
-Každý terminál, v ktorom beží `claude`, je jeden **lietajúci ostrov s kanceláriou**. V nej býva **Claude** – presne ten oranžový pixelový tvor z úvodnej obrazovky Claude Code (`▐▛███▜▌`) – a predvádza, čo agent práve robí. Čím schopnejší model, tým drsnejšie vyzerá.
+Every terminal running `claude` becomes a **floating island with a little office**. Living in it is **Claude**, the orange pixel creature from the Claude Code welcome screen (`▐▛███▜▌`). It acts out whatever the agent is doing right now, and the more capable the model, the more badass it looks.
 
-## Obsah
-- [Ako to funguje](#ako-to-funguje)
-- [Claude podľa modelu](#claude-podľa-modelu)
-- [Reasoning (effort)](#reasoning-effort)
-- [Čo agenti robia](#čo-agenti-robia)
-- [Ovládanie](#ovládanie)
-- [Inštalácia a odinštalácia](#inštalácia-a-odinštalácia)
-
----
-
-## Ako to funguje
-
-- **Hooky Claude Code** (`hook.js`) pri každej udalosti (štart, prompt, nástroj, koniec…) pošlú krátku správu na lokálny server. Nikdy nič nevypíšu a vždy skončia s kódom 0, takže agenta neovplyvnia (zdržia ho asi o 50 ms).
-- Pri **štarte agenta** hook sám spustí server (`server.js`, bez závislostí) a otvorí okno `http://127.0.0.1:47321/`, ak ešte nie je otvorené.
-- **Jeden terminál = jedna kancelária.** Kľúčom je PID procesu `claude`, preto kancelária prežije aj `/clear`. Keď terminál zavrieš, agent odíde a ostrov zmizne.
-- Udalosti zo **subagentov** sa nezobrazujú hlavnej postavičke, ale malým Claudom – každý subagent má vlastného (podľa `agent_id`).
-- Obloha, svetlo v izbách a hodiny na stene idú podľa **skutočného času** (deň, západ slnka, noc so svetluškami).
+## Contents
+- [How it works](#how-it-works)
+- [Claude by model](#claude-by-model)
+- [Reasoning effort](#reasoning-effort)
+- [What the agents do](#what-the-agents-do)
+- [Controls](#controls)
+- [Install and uninstall](#install-and-uninstall)
 
 ---
 
-## Claude podľa modelu
+## How it works
 
-Model sa zisťuje z transcriptu session, takže zmenu cez `/model` uvidíš hneď pri ďalšom kroku. Na tabuľke nad ostrovom je odznak modelu.
+- **Claude Code hooks** (`hook.js`) send a short message to a local server on every event (start, prompt, tool call, stop…). They never print anything and always exit 0, so the agent itself is never affected. Each hook adds about 50 ms.
+- When an **agent starts**, the hook launches the server (`server.js`, zero dependencies) and opens `http://127.0.0.1:47321/` unless a window is already open.
+- **One terminal = one office.** Offices are keyed by the PID of the `claude` process, so an office survives `/clear`. Close the terminal and the agent leaves and its island fades away.
+- **Subagent** events don't go to the main character. Instead, each subagent gets its own **little Claude**, tracked by `agent_id`.
+- The sky, the room lights and the wall clock follow the **real time of day**: day, sunset, and night with fireflies.
 
-| Model | Vzhľad |
+---
+
+## Claude by model
+
+The model is read from the session transcript, so a `/model` switch shows up on the next step. A model badge sits on the sign above the island.
+
+| Model | Look |
 |---|---|
-| 🌱 **Haiku** | menší Claude, klíček na hlave, ružové líčka, padajú z neho kvietky |
-| 🧡 **Sonnet** | klasický Claude presne ako v termináli |
-| 🕶️ **Opus** | väčší, pixelové slnečné okuliare, tmavý plášť, žeravá aura |
-| 🔥 **Fable / Mythos** | najväčší, levituje, žiariace oči, ohnivá koruna, plášť so zlatým lemom, kruh rún, sála iskry |
+| 🌱 **Haiku** | smaller Claude with a sprout on its head and pink cheeks, drops little petals |
+| 🧡 **Sonnet** | the classic Claude, exactly as in the terminal |
+| 🕶️ **Opus** | bigger, with pixel sunglasses, a dark cape and a glowing aura |
+| 🔥 **Fable / Mythos** | the biggest; levitates, has glowing eyes, a flame crown, a gold-trimmed cape and a rune ring, and throws sparks |
 
-Postavička je voxelová (pixely s hĺbkou), pri chôdzi strieda nožičky a ručičkami robí to, čo práve treba: píše, máva, drží lupu, knihu či kriedu.
-
----
-
-## Reasoning (effort)
-
-Úroveň reasoningu sa číta z poslednej požiadavky v transcripte (zmena cez `/effort` sa prejaví hneď), inak z `CLAUDE_EFFORT` alebo z `effortLevel` / `modelSettings` v nastaveniach.
-
-- **Odznak na tabuľke** vedľa modelu: `low`, `medium`, `high`, `xhigh`, `max` (každý inou farbou, `max` žiari).
-- **Signálový ukazovateľ pri hlave:** 1 až 5 stĺpčekov (low ▮ … max ▮▮▮▮▮). Keď Claude premýšľa, stĺpčeky pulzujú.
-- **Intenzita premýšľania:** čím vyššie effort, tým viac a výraznejších iskričiek krúži okolo hlavy.
-- Na karte: `🧠 reasoning: high`.
+The character is voxel-style (pixels with depth). It swaps legs while walking and uses its arms for whatever the job needs: typing, waving, or holding a magnifier, a book or chalk.
 
 ---
 
-## Čo agenti robia
+## Reasoning effort
 
-| Činnosť | Nástroje / udalosti | Čo uvidíš |
+The effort level is read from the latest request in the transcript, so `/effort` changes show up right away. If the transcript doesn't have it yet, it falls back to `CLAUDE_EFFORT`, then to `effortLevel` / `modelSettings` in your settings.
+
+- **Badge on the sign** next to the model: `low`, `medium`, `high`, `xhigh` or `max`. Each level has its own colour, and `max` glows.
+- **Signal gauge next to the head:** 1 to 5 bars (low ▮ … max ▮▮▮▮▮). The bars pulse while Claude is thinking.
+- **Thinking intensity:** the higher the effort, the more and brighter sparks circle the head.
+- On the card: `🧠 reasoning: high`.
+
+---
+
+## What the agents do
+
+| Activity | Tools / events | What you see |
 |---|---|---|
-| ✏️ **Programuje** | Edit, Write, NotebookEdit | sedí za počítačom, na monitore beží kód, letia znaky `{ } => </>` |
-| 🪶 **Píše dokumentáciu** | Edit/Write `.md`, `.txt`, `.rst` … | na monitore pribúdajú odstavce, letia `¶ §` |
-| 📖 **Číta** | Read, LSP | pri knižnici s otvorenou knihou a okuliarmi |
-| 🖼️ **Prezerá obrázok / PDF** | Read obrázka alebo PDF | s lupou pri maliarskom stojane |
-| 🔎 **Hľadá** | Grep, Glob, ToolSearch | pri knižnici s lupou |
-| 🔭 **Research** | WebSearch | okuliare, pozerá ďalekohľadom z okna |
-| 🌐 **Číta web** | WebFetch, `curl` | točí glóbusom |
-| 💻 **Terminál** | Bash | sedí za retro terminálom a píše, na zelenej obrazovke je **jeho príkaz a výstup** |
-| 🧪 Testy | `npm test`, `pytest` … | na obrazovke pribúdajú `✓` (občas červené `✗`) |
-| 🌿 Git / 🛫 Push | `git …` / `git push`, `gh pr create` | graf vetiev / z okna vyletí papierové lietadielko |
-| 📦 ⚙️ 🚀 Inštalácia, build, deploy | `npm install`, `make`, `vercel deploy`, `kubectl` … | progress bar s percentami, pri deployi vyletí raketa |
-| 🗄️ ✨ ▶️ ⏳ | databáza / lint a formátovanie / skript / beh na pozadí | tabuľka s riadkami / `✨ 0 problems` / rolujúci výstup / spinner a čas |
-| 📋 **Plánuje** | TodoWrite, Task*, plan mode | píše kriedou na tabuľu **skutočné úlohy** s fajkami a progressom |
-| 🔮 **Kúzli** | MCP nástroje, Skill | mávne prútikom pred magickým portálom |
-| 🕊️ **Posiela správu** | SendMessage | holubica odletí z okna |
-| 🐣 **Malí Claudovia** | Task / Agent (subagenti) | z runového kruhu sa vyliahne malý Claude za **každého subagenta**, odbehne robiť svoju vlastnú činnosť (vidno ju v bubline nad ním) a po dokončení zmizne v obláčiku |
-| 🔔 **Čaká na teba** | AskUserQuestion, povolenia, schválenie plánu | máva, nad hlavou výkričník, karta pulzuje, v hlavičke `🔔 N čaká na teba` a systémová notifikácia |
-| 💌 **Dostal úlohu** | UserPromptSubmit | holubica prinesie list, agent ho číta |
-| 💭 **Premýšľa** | medzi krokmi | stojí na koberci s bublinou `…` |
-| 🐛 **Chyba** | zlyhaný nástroj | okolo nôh mu lezie chrobák |
-| 🧹 **Upratuje pamäť** | PreCompact | zametá, lietajú papieriky |
-| 💤 **Spí** | Stop | krátko oslavuje 🎉, potom si ľahne do postele, **zhasnú sa svetlá** a lietajú `Z`. Nová úloha ho zobudí |
-| 👋 / 🌙 | SessionStart / SessionEnd | ostrov vyplává zdola a Claude si číta v kresle / odíde a ostrov zmizne |
+| ✏️ **Coding** | Edit, Write, NotebookEdit | sits at the computer while code scrolls on the monitor and `{ } => </>` glyphs fly out |
+| 🪶 **Writing docs** | Edit/Write on `.md`, `.txt`, `.rst`, … | paragraphs fill the monitor and `¶ §` float up |
+| 📖 **Reading** | Read, LSP | at the bookshelf with an open book and reading glasses |
+| 🖼️ **Looking at an image / PDF** | Read of an image or PDF | with a magnifier at the easel |
+| 🔎 **Searching** | Grep, Glob, ToolSearch | at the bookshelf with a magnifier |
+| 🔭 **Research** | WebSearch | glasses on, looking through the telescope out of the window |
+| 🌐 **Reading the web** | WebFetch, `curl` | spins the globe |
+| 💻 **Terminal** | Bash | sits at a retro terminal and types; the green screen shows **its actual command and output** |
+| 🧪 Tests | `npm test`, `pytest`, … | `✓` lines appear on screen (with the occasional red `✗`) |
+| 🌿 Git / 🛫 Push | `git …` / `git push`, `gh pr create` | a branch graph, or a paper plane flying out of the window |
+| 📦 ⚙️ 🚀 Install, build, deploy | `npm install`, `make`, `vercel deploy`, `kubectl`, … | a progress bar with a percentage; on deploy a rocket takes off |
+| 🗄️ ✨ ▶️ ⏳ | database / lint and format / scripts / background jobs | a table of rows, `✨ 0 problems`, scrolling output, or a spinner with elapsed time |
+| 📋 **Planning** | TodoWrite, Task*, plan mode | chalks your **actual tasks** on the chalkboard, with checkmarks and progress |
+| 🔮 **Magic** | MCP tools, Skill | waves a wand in front of the magic portal |
+| 🕊️ **Messaging** | SendMessage | a dove flies out of the window |
+| 🐣 **Little Claudes** | Task / Agent (subagents) | **one little Claude per subagent** hatches from the rune circle, runs off to do its own job (shown in a bubble above it), and vanishes in a puff when done |
+| 🔔 **Waiting for you** | AskUserQuestion, permissions, plan approval | waves with an exclamation mark overhead, the card pulses, the header shows `🔔 N waiting for you`, and a system notification fires |
+| 💌 **Got a task** | UserPromptSubmit | a dove brings a letter and the agent reads it |
+| 💭 **Thinking** | between steps | stands on the rug with a `…` bubble |
+| 🐛 **Error** | a failed tool call | a bug crawls around its feet |
+| 🧹 **Tidying memory** | PreCompact | sweeps the floor while bits of paper fly around |
+| 💤 **Sleeping** | Stop | a short celebration 🎉, then into bed: the **lights go out** and `Z`s float up. A new task wakes it up |
+| 👋 / 🌙 | SessionStart / SessionEnd | the island rises from below and Claude reads in the armchair / Claude leaves and the island fades away |
 
-Na karte pod ostrovom je aktuálna činnosť, detail (súbor, dopyt, príkaz), čas behu, počet nástrojov a súborov, úlohy a krátka história.
-
----
-
-## Ovládanie
-
-- **Klik na ostrov** ho priblíži, ďalší klik alebo `Esc` ho vráti späť.
-- **📜 Legenda** vysvetlí všetky činnosti.
-- **✨ Ukážka** spustí vymyslených agentov, ak chceš dedinku vidieť bez práce.
-- Parametre URL: `?demo=2` (počet ukážkových agentov), `?model=opus` a `?act=coding` (vynútený model/činnosť v ukážke), `?hour=21` (vynútená hodina), `?warm=5` (pre screenshoty).
-- Keď sa zmenia súbory aplikácie, otvorené okno sa samo obnoví.
-- Premenné prostredia: `AGENTOVO_NO_OPEN=1` (neotvárať okno), `AGENTOVO_PORT` (iný port).
+The card under each island shows the current activity, its detail (file, query or command), the elapsed time, tool and file counts, tasks and a short history.
 
 ---
 
-## Inštalácia a odinštalácia
+## Controls
 
-Potrebuješ **Node.js 18+** a **Claude Code**. Žiadne npm balíčky. Na Linuxe sa terminál rozpoznáva podľa PID procesu `claude`, na iných systémoch podľa session.
+- **Click an island** to zoom in. Click again or press `Esc` to zoom back out.
+- **📜 Legend** explains every activity.
+- **✨ Demo** runs made-up agents, so you can see the village without any real work going on.
+- URL parameters:
+  - `?demo=2`: number of demo agents
+  - `?model=opus`, `?effort=high`, `?act=bash&sub=test`, `?kids=3`: force a model, effort, activity or number of subagents in the demo
+  - `?hour=21`: force the hour of day
+  - `?warm=5`: pre-simulate 5 seconds (for screenshots)
+- The open window reloads itself whenever the app files change.
+- Environment variables: `AGENTOVO_NO_OPEN=1` (don't open a window), `AGENTOVO_PORT` (use a different port).
+
+---
+
+## Install and uninstall
+
+You need **Node.js 18+** and **Claude Code**. There are no npm packages. On Linux, terminals are told apart by the PID of the `claude` process; on other systems, by session.
 
 ```bash
 git clone https://github.com/SumnyJuraj/agentovo.git
@@ -101,12 +105,12 @@ cd agentovo
 node install.js
 ```
 
-Pri ďalšom spustení `claude` sa dedinka otvorí sama.
+The village opens by itself the next time you run `claude`.
 
 ```bash
-node install.js              # pridá hooky do ~/.claude/settings.json (so zálohou)
-node install.js --uninstall  # odstráni iba hooky Agentova
-node server.js               # ručné spustenie servera (inak ho spustí hook)
+node install.js              # add the hooks to ~/.claude/settings.json (with a backup)
+node install.js --uninstall  # remove only Agentovo's hooks
+node server.js               # start the server by hand (the hook normally does this)
 ```
 
-Server sa sám vypne, keď hodinu nebeží žiadny agent a nikto sa nepozerá. Log je v `~/.cache/agentovo/server.log`.
+The server shuts itself down after an hour with no agents and nobody watching. The log is in `~/.cache/agentovo/server.log`.

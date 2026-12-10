@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Agentovo hook pre Claude Code. Pošle udalosť serveru a pri štarte agenta
-// spustí server aj okno s dedinkou. Nikdy nič nevypisuje a vždy skončí s kódom 0,
-// takže agenta nikdy nezdrží ani neovplyvní.
+// Agentovo hook for Claude Code. Sends the event to the server and, when an agent
+// starts, launches the server and the village window. It never prints anything and
+// always exits 0, so it can never slow down or affect the agent.
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -13,7 +13,7 @@ const URL_APP = `http://127.0.0.1:${PORT}/`;
 const done = () => process.exit(0);
 setTimeout(done, 4000).unref();
 
-// Proces `claude` nad nami = jeden terminál = jedna kancelária.
+// The `claude` process above us = one terminal = one office.
 function claudePid() {
   try {
     let pid = process.ppid;
@@ -28,8 +28,8 @@ function claudePid() {
   return null;
 }
 
-// Aktuálny model a úroveň reasoningu: posledná požiadavka v transcripte
-// (zachytí aj prepnutie cez /model či /effort), inak prostredie a nastavenia.
+// Current model and reasoning effort: the latest request in the transcript
+// (catches /model and /effort switches too), otherwise env and settings.
 const EFFORT_RE = /"(?:perTurnEffort|effort)":"(low|medium|high|xhigh|max)"/g;
 function detectRuntime(ev) {
   let model = '', effort = '';
@@ -101,7 +101,7 @@ async function main() {
   ev.model_id = rt.model;
   ev.effort_level = rt.effort;
   delete ev.transcript_path;
-  // Obsahy súborov a výstupy nepotrebujeme – posielame len to, čo sa kreslí.
+  // File contents and outputs aren't needed – send only what gets drawn.
   const r = ev.tool_response;
   if (r !== undefined) ev.tool_response = r && typeof r === 'object' ? { is_error: r.is_error, interrupted: r.interrupted } : {};
   if (ev.tool_input) for (const k of ['content', 'new_string', 'old_string', 'edits', 'new_source']) delete ev.tool_input[k];
@@ -112,7 +112,7 @@ async function main() {
   try {
     await request('POST', '/event', body);
   } catch {
-    if (!isStart && ev.hook_event_name !== 'UserPromptSubmit') return; // server spúšťame len pri štarte / novej úlohe
+    if (!isStart && ev.hook_event_name !== 'UserPromptSubmit') return; // only start the server on session start / a new prompt
     startServer();
     for (let i = 0; i < 20; i++) {
       await sleep(100);

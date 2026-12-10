@@ -1,8 +1,8 @@
 'use strict';
-/* Agentovo – rozprávková 2.5D dedinka. Každý terminál s agentom = jeden lietajúci ostrov s kanceláriou. */
+/* Agentovo – a fairy-tale 2.5D village. Each terminal with an agent = one floating island with an office. */
 
-// ───────────────────────── pomôcky ─────────────────────────
-const TAU = Math.PI * 2, TW = 32, TH = 16, N = 10, WH = 118, M = 0.9, CS = 1.55; // CS = mierka postavičky
+// ───────────────────────── helpers ─────────────────────────
+const TAU = Math.PI * 2, TW = 32, TH = 16, N = 10, WH = 118, M = 0.9, CS = 1.55; // CS = character scale
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
@@ -32,10 +32,10 @@ function hsl(h, s, l) {
 }
 const rgba = (hex, a) => { const [r, g, b] = hex2rgb(hex); return `rgba(${r},${g},${b},${a})`; };
 
-let NIGHT = 0; // 0 = deň, 1 = noc
-const T = (c) => mix(c, '#2b2858', NIGHT * 0.3); // nočné stmavenie interiéru
+let NIGHT = 0; // 0 = day, 1 = night
+const T = (c) => mix(c, '#2b2858', NIGHT * 0.3); // night-time interior tint
 
-// ───────────────────────── plátno ─────────────────────────
+// ───────────────────────── canvas ─────────────────────────
 const cv = document.getElementById('scene');
 const ctx = cv.getContext('2d');
 let W = 0, H = 0, DPR = 1;
@@ -47,7 +47,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 
-// ───────────────────────── izometria ─────────────────────────
+// ───────────────────────── isometry ─────────────────────────
 const P = (x, y, z = 0) => [(x - y) * TW / 2, (x + y) * TH / 2 - z];
 function path(pts) { ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.closePath(); }
 function poly(pts, fill, stroke, lw = 1) { path(pts); if (fill) { ctx.fillStyle = fill; ctx.fill(); } if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); } }
@@ -58,10 +58,10 @@ function box(x, y, z, w, d, h, c) {
   poly([P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, z + h), P(x + w, y, z + h)], T(c.px), OUT, 0.7);
   poly([P(x, y, z + h), P(x + w, y, z + h), P(x + w, y + d, z + h), P(x, y + d, z + h)], T(c.top), OUT, 0.7);
 }
-// Roviny: kreslenie priamo na stenu / podlahu. u = px pozdĺž steny, v = výška (hore kladná).
-function planeX(x0, yRef) { const [ox, oy] = P(x0, yRef); ctx.transform(1, -0.5, 0, -1, ox, oy); } // ľavá stena, u = (yRef-y)*16
-function planeY(y0, xRef) { const [ox, oy] = P(xRef, y0); ctx.transform(1, 0.5, 0, -1, ox, oy); }  // pravá stena, u = (x-xRef)*16
-function planeF() { ctx.transform(TW / 2, TH / 2, -TW / 2, TH / 2, 0, 0); }                          // podlaha v dlaždiciach
+// Planes: draw straight onto a wall / the floor. u = px along the wall, v = height (up is positive).
+function planeX(x0, yRef) { const [ox, oy] = P(x0, yRef); ctx.transform(1, -0.5, 0, -1, ox, oy); } // left wall, u = (yRef-y)*16
+function planeY(y0, xRef) { const [ox, oy] = P(xRef, y0); ctx.transform(1, 0.5, 0, -1, ox, oy); }  // right wall, u = (x-xRef)*16
+function planeF() { ctx.transform(TW / 2, TH / 2, -TW / 2, TH / 2, 0, 0); }                          // floor in tile units
 function ptext(str, u, v, font, color, align = 'left') {
   ctx.save(); ctx.translate(u, v); ctx.scale(1, -1);
   ctx.font = font; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(str, 0, 0); ctx.restore();
@@ -115,7 +115,7 @@ function drawSky(t) {
     const a = NIGHT * (0.45 + 0.55 * Math.sin(t * 1.3 + s.p));
     if (a > 0.03) { ctx.fillStyle = `rgba(255,250,235,${a})`; ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, TAU); ctx.fill(); }
   }
-  // slnko / mesiac po oblúku
+  // sun / moon along an arc
   const night = HOUR >= 18 || HOUR < 6;
   const p = night ? ((HOUR + 6) % 24) / 12 : (HOUR - 6) / 12;
   const bx = W * (0.08 + 0.84 * p), by = H * (0.62 - Math.sin(p * Math.PI) * 0.5);
@@ -127,7 +127,7 @@ function drawSky(t) {
     glow(bx, by, 170, '#fff0b8', 0.55);
     ctx.fillStyle = '#fff3c4'; ctx.beginPath(); ctx.arc(bx, by, 30, 0, TAU); ctx.fill();
   }
-  // vzdialené mini ostrovčeky
+  // distant mini islands
   for (const m of MINI) {
     const x = m.x * W, y = m.y * H + Math.sin(t * 0.5 + m.p) * 6, s = m.s;
     ctx.fillStyle = rgba(mix(c1, '#3a2c5a', 0.45), 0.55);
@@ -135,7 +135,7 @@ function drawSky(t) {
     ctx.beginPath(); ctx.moveTo(x - 58 * s, y); ctx.quadraticCurveTo(x, y + 110 * s, x + 58 * s, y); ctx.fill();
     ctx.beginPath(); ctx.ellipse(x - 14 * s, y - 16 * s, 16 * s, 20 * s, 0, 0, TAU); ctx.fill();
   }
-  // oblaky
+  // clouds
   const cc = mix('#ffffff', '#8c7fb8', NIGHT * 0.7);
   for (const c of CLOUDS) {
     const x = (((c.x + t * c.v * 0.1) % 1.3) - 0.15) * W, y = c.y * H, s = c.s;
@@ -144,7 +144,7 @@ function drawSky(t) {
       ctx.beginPath(); ctx.arc(x + dx * s, y + dy * s, r * s, 0, TAU); ctx.fill();
     }
   }
-  // kopce
+  // hills
   const hills = [
     [0.78, 0.07, mix('#a9c7e8', '#3b3470', NIGHT), 0.9],
     [0.86, 0.06, mix('#8fbf8a', '#2f2a5e', NIGHT), 1.7],
@@ -155,7 +155,7 @@ function drawSky(t) {
     for (let x = 0; x <= W + 20; x += 20) ctx.lineTo(x, H * base - Math.sin(x / W * TAU * f + f * 3) * H * amp - Math.sin(x / W * 17 + f) * 6);
     ctx.lineTo(W, H); ctx.fill();
   }
-  // svetlušky
+  // fireflies
   ctx.globalCompositeOperation = 'lighter';
   for (const f of FLIES) {
     const x = (f.x + Math.sin(t * 0.13 + f.p) * 0.03) * W, y = (f.y + Math.cos(t * 0.17 + f.q) * 0.03) * H;
@@ -166,8 +166,8 @@ function drawSky(t) {
   ctx.globalCompositeOperation = 'source-over';
 }
 
-// ───────────────────────── stanovištia v izbe ─────────────────────────
-// face: 1 = pozerá doprava hore (k pravej stene), -1 = doľava hore (k ľavej stene)
+// ───────────────────────── stations in the room ─────────────────────────
+// face: 1 = looks up-right (towards the right wall), -1 = up-left (towards the left wall)
 const ST = {
   coding: { x: 2.2, y: 5.3, face: -1, pose: 'type', sit: 26 },
   reading: { x: 1.75, y: 1.8, face: -1, pose: 'book', glasses: 1 },
@@ -197,25 +197,25 @@ function stationFor(a, sub) {
 }
 
 const ACT_INFO = {
-  coding: ['✏️', 'Programuje', 'Edit · Write · NotebookEdit – pri .md súboroch píše dokumentáciu 🪶'],
-  reading: ['📖', 'Číta súbory', 'Read · LSP'],
-  viewing: ['🖼️', 'Prezerá obrázky a PDF', 'Read obrázka alebo PDF – pri maliarskom stojane'],
-  searching: ['🔎', 'Hľadá v kóde', 'Grep · Glob · ToolSearch'],
-  research: ['🔭', 'Research na webe', 'WebSearch (ďalekohľad) · WebFetch a curl (glóbus)'],
-  bash: ['💻', 'Pracuje v termináli', 'Bash – retro terminál ukazuje príkaz a výstup: testy 🧪, git 🌿, push 🛫 (vyletí lietadielko), deploy 🚀 (raketa), databáza 🗄️, lint ✨, build ⚙️, skripty ▶️, beh na pozadí ⏳'],
-  planning: ['📋', 'Plánuje na tabuli', 'TodoWrite · Task* · plan mode'],
-  magic: ['🔮', 'Kúzli cez portál', 'MCP nástroje · Skill · SendMessage (holubica)'],
-  summon: ['🐣', 'Malí Claudovia', 'Task / Agent – každý subagent je malý Claude, ktorý odbehne robiť svoju úlohu'],
-  asking: ['🔔', 'Čaká na teba', 'AskUserQuestion · povolenia · schválenie plánu'],
-  thinking: ['💭', 'Premýšľa', 'medzi krokmi a po tvojej správe (holubica nesie list)'],
-  sleep: ['💤', 'Spí', 'Stop – zaoslavuje 🎉, ľahne si do postele a zhasne svetlá'],
-  bug: ['🐛', 'Chyba', 'keď nástroj zlyhá, okolo nôh mu lezie chrobák'],
-  compact: ['🧹', 'Upratuje pamäť', 'PreCompact – kompaktovanie kontextu'],
-  arrive: ['👋', 'Príchod', 'SessionStart – nový ostrov, Claude si čaká v kresle s knihou'],
-  leave: ['🌙', 'Odchod', 'SessionEnd / zatvorený terminál – ostrov zmizne'],
+  coding: ['✏️', 'Coding', 'Edit · Write · NotebookEdit – for .md files it writes docs 🪶'],
+  reading: ['📖', 'Reading files', 'Read · LSP'],
+  viewing: ['🖼️', 'Looking at images & PDFs', 'Read of an image or PDF – at the easel'],
+  searching: ['🔎', 'Searching the code', 'Grep · Glob · ToolSearch'],
+  research: ['🔭', 'Web research', 'WebSearch (telescope) · WebFetch and curl (globe)'],
+  bash: ['💻', 'Working in the terminal', 'Bash – the retro terminal shows the command and its output: tests 🧪, git 🌿, push 🛫 (a paper plane flies out), deploy 🚀 (rocket), database 🗄️, lint ✨, build ⚙️, scripts ▶️, background jobs ⏳'],
+  planning: ['📋', 'Planning on the chalkboard', 'TodoWrite · Task* · plan mode'],
+  magic: ['🔮', 'Magic through the portal', 'MCP tools · Skill · SendMessage (dove)'],
+  summon: ['🐣', 'Little Claudes', 'Task / Agent – every subagent is a little Claude that runs off to do its own job'],
+  asking: ['🔔', 'Waiting for you', 'AskUserQuestion · permissions · plan approval'],
+  thinking: ['💭', 'Thinking', 'between steps and after your message (a dove brings the letter)'],
+  sleep: ['💤', 'Sleeping', 'Stop – a quick celebration 🎉, then into bed and the lights go out'],
+  bug: ['🐛', 'Bug', 'when a tool fails, a bug crawls around its feet'],
+  compact: ['🧹', 'Tidying memory', 'PreCompact – context compaction'],
+  arrive: ['👋', 'Arrival', 'SessionStart – a new island, Claude waits in the armchair with a book'],
+  leave: ['🌙', 'Leaving', 'SessionEnd / closed terminal – the island fades away'],
 };
 
-// ───────────────────────── izba (vizuálny stav) ─────────────────────────
+// ───────────────────────── room (visual state) ─────────────────────────
 const GLYPHS = ['{ }', '</>', '=>', '( )', ';', '#', 'fn', '01', '[ ]', '::', '&&', '++', 'λ', '✓'];
 
 function makeRock(rand) {
@@ -259,7 +259,7 @@ function createRoom(s) {
   };
 }
 
-// ───────────────────────── častice ─────────────────────────
+// ───────────────────────── particles ─────────────────────────
 function emit(r, p) { if (r.particles.length < 180) r.particles.push(Object.assign({ age: 0, vx: 0, vy: -10, life: 1.5, size: 6, a: 1 }, p)); }
 function every(r, key, dt, interval) { r.emitAcc[key] = (r.emitAcc[key] || 0) + dt; if (r.emitAcc[key] >= interval) { r.emitAcc[key] = 0; return true; } return false; }
 function drawParticles(r, dt) {
@@ -288,7 +288,7 @@ function drawParticles(r, dt) {
   }
 }
 
-// ───────────────────────── postavička ─────────────────────────
+// ───────────────────────── character ─────────────────────────
 function handPos(pose, t, walking) {
   const sw = walking ? Math.sin(t * 11) * 3 : 0;
   switch (pose) {
@@ -307,11 +307,11 @@ function handPos(pose, t, walking) {
   }
 }
 
-// ───── Claude presne ako v termináli Claude Code ─────
-//    ▐▛███▜▌      jeden znak = 2×2 pixely, pixel je 1:2 (široký:vysoký) ako v termináli
+// ───── Claude exactly as in the Claude Code terminal ─────
+//    ▐▛███▜▌      one glyph = 2×2 pixels, a pixel is 1:2 (wide:tall) like in a terminal
 //   ▝▜█████▛▘
 //     ▘▘ ▝▝
-// Mriežka 18 × 5: telo x3–14 (riadky 0–3), oči x5 a x12 v riadku 1, ruky x1–2 a x15–16 v riadku 2, nohy x4, x6, x11, x13.
+// 18 × 5 grid: body x3–14 (rows 0–3), eyes x5 and x12 in row 1, arms x1–2 and x15–16 in row 2, legs x4, x6, x11, x13.
 const PW = 2.5, PH = 5, DEPTH = 2.2;
 const CLAWD_BODY = [[3, 0, 12, 1], [3, 1, 2, 1], [6, 1, 6, 1], [13, 1, 2, 1], [3, 2, 12, 2]];
 const CLAWD_EYES = [[5, 1], [12, 1]];
@@ -324,7 +324,7 @@ const TIERS = {
 };
 TIERS.mythos = { ...TIERS.fable, name: 'Mythos' };
 const tierOf = (model) => TIERS[model && model.family] || TIERS.sonnet;
-// Úroveň reasoningu (effort) → počet stĺpčekov a farba
+// Reasoning effort → number of bars and colour
 const EFFORTS = { low: [1, '#8fd16b'], medium: [2, '#ffd36b'], high: [3, '#ff9a4a'], xhigh: [4, '#ff5a6a'], max: [5, '#c77dff'] };
 function drawEffortGauge(x, y, effort, t, thinking) {
   const e = EFFORTS[effort];
@@ -340,12 +340,12 @@ function drawEffortGauge(x, y, effort, t, thinking) {
   }
   if (lvl >= 4) { ctx.globalCompositeOperation = 'lighter'; glow(x + 12, y - 9, 22, c, thinking ? 0.5 : 0.25); ctx.globalCompositeOperation = 'source-over'; }
 }
-// výška temena nad chodidlami (bez mierky) – pre bubliny
+// height of the top of the head above the feet (unscaled) – for bubbles
 const charTop = (K) => 5 * PH + (K.lvl === 1 ? 8 : K.lvl >= 4 ? 13 : 0);
 const gx = (x) => (x - 9) * PW, gy = (y) => (y - 5) * PH;
 function pxr(x, y, w, h, color, dx = 0, dy = 0) { ctx.fillStyle = color; ctx.fillRect(gx(x) + dx, gy(y) + dy, w * PW, h * PH); }
 
-// Ručičky: [x, y, w, h] v mriežke pre zadnú (ľavú) a prednú (pravú) ruku podľa činnosti.
+// Arms: [x, y, w, h] in the grid for the back (left) and front (right) arm, per activity.
 function clawdArms(pose, t, walking) {
   const sw = walking ? (Math.sin(t * 11) > 0 ? 0.25 : -0.25) : 0;
   const B = [1, 2 + sw, 2, 1];
@@ -393,7 +393,7 @@ function drawClaude(o) {
   if (K.lvl >= 3) drawCape(t, o.walking, K);
 
   const [ab, af] = clawdArms(pose, t, o.walking);
-  // nožičky – pri chôdzi sa striedajú páry
+  // legs – pairs alternate while walking
   const legs = CLAWD_LEGS.map((x, i) => {
     let lift = 0;
     if (o.walking && !hover) lift = (i % 2 === 0) === (Math.sin(t * 11) > 0) ? 0.35 : 0;
@@ -401,13 +401,13 @@ function drawClaude(o) {
     return [x, 4 - lift, 1, o.sit ? 0.5 : 1];
   });
   const parts = [...CLAWD_BODY, ...legs, ab, af];
-  // 1) hĺbka: tmavá kópia posunutá dozadu-hore (voxelový dojem)
+  // 1) depth: a dark copy shifted back-up (voxel look)
   for (const [x, y, w, h] of parts) pxr(x, y, w, h, side, DEPTH, -DEPTH);
-  // 2) predná stena
+  // 2) front face
   for (const [x, y, w, h] of parts) pxr(x, y, w, h, col);
-  // 3) svetlé hrany navrchu
+  // 3) light top edges
   for (const [x, y, w] of [[3, 0, 12], [ab[0], ab[1], ab[2]], [af[0], af[1], af[2]]]) pxr(x, y, w, 0.16, top);
-  // oči (vysoké tmavé obdĺžniky)
+  // eyes (tall dark rectangles)
   const blink = o.sleep || (t + o.seed) % 4.2 < 0.12;
   for (const [ex, ey] of CLAWD_EYES) {
     if (K.lvl >= 4 && !o.sleep) {
@@ -417,19 +417,19 @@ function drawClaude(o) {
     else { pxr(ex, ey, 1, 1, ink); pxr(ex + 0.55, ey + 0.1, 0.3, 0.18, 'rgba(255,255,255,.55)'); }
   }
 
-  // doplnky podľa modelu
-  if (K.lvl === 1) { // klíček a líčka
+  // accessories per model
+  if (K.lvl === 1) { // sprout and blush
     const sw = Math.sin(t * 2) * 0.15;
     pxr(8.75, -0.9, 0.5, 0.9, T('#4f9a3c'));
     pxr(7.4 + sw, -1.3, 1.4, 0.45, T('#7ccf5a')); pxr(9.2 + sw, -1.55, 1.4, 0.45, T('#7ccf5a'));
     pxr(3.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)'); pxr(13.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)');
   }
-  if (K.lvl === 3 && !o.sleep) { // slnečné okuliare
+  if (K.lvl === 3 && !o.sleep) { // sunglasses
     pxr(4, 0.85, 10, 0.18, '#120c16');
     pxr(4.3, 0.85, 2.4, 0.95, '#120c16'); pxr(11.3, 0.85, 2.4, 0.95, '#120c16');
     pxr(4.7, 1.0, 0.6, 0.16, 'rgba(255,255,255,.75)'); pxr(11.7, 1.0, 0.6, 0.16, 'rgba(255,255,255,.75)');
   }
-  if (K.lvl >= 4) { // ohnivá koruna + kruh rún
+  if (K.lvl >= 4) { // flame crown + rune ring
     for (const [x, ph] of [[4.5, 0], [8.3, 1.3], [12.1, 2.4]]) {
       const h = (x === 8.3 ? 2.4 : 1.7) + Math.sin(t * 9 + ph) * 0.35;
       const fg = ctx.createLinearGradient(0, gy(0), 0, gy(-h));
@@ -441,13 +441,13 @@ function drawClaude(o) {
     for (let k = 0; k < 6; k++) { const a = t * 1.4 + k * TAU / 6; star4(Math.cos(a) * 26, gy(2.5) + Math.sin(a) * 5, 1.7, '#ffd36b', 0.5 + 0.45 * Math.sin(a)); }
     ctx.globalCompositeOperation = 'source-over';
   }
-  if (o.glasses && K.lvl <= 2) { // okuliare na čítanie
+  if (o.glasses && K.lvl <= 2) { // reading glasses
     ctx.strokeStyle = '#6b3f1f'; ctx.lineWidth = 0.9;
     ctx.strokeRect(gx(4.6), gy(0.8), 1.8 * PW, 1.4 * PH); ctx.strokeRect(gx(11.6), gy(0.8), 1.8 * PW, 1.4 * PH);
     ctx.beginPath(); ctx.moveTo(gx(6.4), gy(1.3)); ctx.lineTo(gx(11.6), gy(1.3)); ctx.stroke();
   }
 
-  // rekvizity v prednej ruke
+  // props in the front hand
   const hand = [gx(af[0] + af[2]), gy(af[1] + 0.5)];
   if (pose === 'broom') {
     const s = Math.sin(t * 6) * 3;
@@ -509,10 +509,10 @@ function drawBird(x, y, t, flip) {
   ctx.restore();
 }
 
-// ───────────────────────── kreslenie izby ─────────────────────────
+// ───────────────────────── drawing the room ─────────────────────────
 function drawIsland(r, t) {
   const { L, R, B, tip, left, right, crystals, roots } = r.rock;
-  // mäkká žiara za ostrovom
+  // soft glow behind the island
   const gg = ctx.createRadialGradient(0, 110, 30, 0, 110, 300);
   gg.addColorStop(0, `rgba(255,236,210,${0.1 + 0.12 * NIGHT})`); gg.addColorStop(1, 'rgba(255,236,210,0)');
   ctx.fillStyle = gg; ctx.fillRect(-320, -200, 640, 620);
@@ -524,7 +524,7 @@ function drawIsland(r, t) {
     for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
     ctx.lineTo(R[0], R[1]); ctx.lineTo(B[0], B[1]); ctx.closePath();
   };
-  // korene
+  // roots
   ctx.strokeStyle = T('#6d4b37'); ctx.lineCap = 'round';
   for (const [x, len, ph] of roots) {
     const y0 = B[1] - Math.abs(x) * 0.45 + 8;
@@ -545,7 +545,7 @@ function drawIsland(r, t) {
   }
   ctx.restore();
 
-  // trávnatá doska
+  // grass slab
   box(-M, -M, -16, N + 2 * M, N + 2 * M, 16, { top: '#93d56c', py: '#a06e48', px: '#80553a' });
   ctx.fillStyle = T('#7cc65a');
   ctx.save(); planeY(N + M, -M); ctx.fillRect(0, -6, (N + 2 * M) * 16, 6);
@@ -563,7 +563,7 @@ function drawFloor(r, t, v) {
   ctx.strokeStyle = rgba(T('#a8723f'), 0.45); ctx.lineWidth = 0.035;
   for (let y = 0.62; y < N; y += 0.62) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(N, y); ctx.stroke(); }
   for (let i = 0; i < 16; i++) { const y = Math.floor(i * 1.0) * 0.62, x = ((i * 3.7) % 9) + 0.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 0.62); ctx.stroke(); }
-  // koberec
+  // rug
   const cx = 5, cy = 5.4;
   ctx.fillStyle = T(r.pal.rug); ctx.beginPath(); ctx.arc(cx, cy, 2.3, 0, TAU); ctx.fill();
   ctx.strokeStyle = T(lt(r.pal.rug, 0.4)); ctx.lineWidth = 0.1; ctx.beginPath(); ctx.arc(cx, cy, 2.0, 0, TAU); ctx.stroke();
@@ -571,7 +571,7 @@ function drawFloor(r, t, v) {
   ctx.fillStyle = T(lt(r.pal.rug, 0.3)); ctx.beginPath(); ctx.arc(cx, cy, 0.5, 0, TAU); ctx.fill();
   ctx.strokeStyle = T(lt(r.pal.rug, 0.35)); ctx.lineWidth = 0.05;
   for (let a = 0; a < TAU; a += TAU / 36) { ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 2.3, cy + Math.sin(a) * 2.3); ctx.lineTo(cx + Math.cos(a) * 2.48, cy + Math.sin(a) * 2.48); ctx.stroke(); }
-  // runový kruh (subagenti)
+  // rune circle (subagents)
   const si = v.summonGlow;
   if (si > 0.02) {
     ctx.globalCompositeOperation = 'lighter';
@@ -593,7 +593,7 @@ function drawWalls(r, t, v) {
   box(-0.4, -0.4, 0, N + 0.4, 0.4, WH, { top: lt(trim, 0.3), py: wallR, px: trim });
   box(-0.4, 0, 0, 0.4, N, WH, { top: lt(trim, 0.3), py: trim, px: wallL });
 
-  // ľavá stena: tapeta s pruhmi, obklad
+  // left wall: striped wallpaper, wainscoting
   ctx.save(); planeX(0, N);
   ctx.fillStyle = rgba(T(lt(wallL, 0.5)), 0.6);
   for (let u = 6; u < N * 16; u += 16) ctx.fillRect(u, 30, 6, WH - 34);
@@ -601,14 +601,14 @@ function drawWalls(r, t, v) {
   ctx.fillStyle = T(dk(wallL, 0.25)); ctx.fillRect(0, 28, N * 16, 3); ctx.fillRect(0, 0, N * 16, 4);
   ctx.strokeStyle = rgba(T(dk(wallL, 0.3)), 0.4); ctx.lineWidth = 0.8;
   for (let u = 10; u < N * 16; u += 20) { ctx.strokeRect(u, 7, 14, 17); }
-  // obraz nad stolom (krajinka)
+  // painting above the desk (landscape)
   const pu = (N - 6.4) * 16, pw = 32;
   ctx.fillStyle = T('#a0703c'); ctx.fillRect(pu - 2, 64, pw + 4, 30);
   const pg = ctx.createLinearGradient(0, 92, 0, 66); pg.addColorStop(0, '#9fd3ff'); pg.addColorStop(1, '#ffe2c4');
   ctx.fillStyle = T(mix('#9fd3ff', '#ffe2c4', 0.3)); ctx.fillRect(pu, 66, pw, 26);
   ctx.fillStyle = T('#7cc65a'); ctx.beginPath(); ctx.moveTo(pu, 66); ctx.quadraticCurveTo(pu + 10, 80, pu + 18, 70); ctx.quadraticCurveTo(pu + 26, 78, pu + pw, 68); ctx.lineTo(pu + pw, 66); ctx.fill();
   ctx.fillStyle = T('#ffcf5a'); ctx.beginPath(); ctx.arc(pu + 24, 85, 3, 0, TAU); ctx.fill();
-  // hodiny so skutočným časom
+  // clock with the real time
   const cu = (N - 3.5) * 16, cz = 92, d = new Date();
   ctx.fillStyle = T('#8a5a35'); ctx.beginPath(); ctx.arc(cu, cz, 10, 0, TAU); ctx.fill();
   ctx.fillStyle = T('#fff8ea'); ctx.beginPath(); ctx.arc(cu, cz, 8, 0, TAU); ctx.fill();
@@ -617,19 +617,19 @@ function drawWalls(r, t, v) {
   hand(((d.getHours() % 12) + d.getMinutes() / 60) / 12 * TAU, 4.5, 1.4);
   hand(d.getMinutes() / 60 * TAU, 6.5, 1);
   ctx.strokeStyle = '#e0435a'; hand(d.getSeconds() / 60 * TAU, 6.5, 0.5);
-  // nástenná lampa
+  // wall lamp
   ctx.fillStyle = T('#c8962e'); ctx.fillRect((N - 1.6) * 16, 74, 3, 8);
   ctx.fillStyle = T('#fff0c0'); ctx.beginPath(); ctx.moveTo((N - 1.6) * 16 - 4, 92); ctx.lineTo((N - 1.6) * 16 + 7, 92); ctx.lineTo((N - 1.6) * 16 + 5, 82); ctx.lineTo((N - 1.6) * 16 - 2, 82); ctx.fill();
   ctx.restore();
 
-  // pravá stena: bodky, okno, tabuľa, portál
+  // right wall: dots, window, chalkboard, portal
   ctx.save(); planeY(0, 0);
   ctx.fillStyle = rgba(T(lt(wallR, 0.5)), 0.7);
   for (let u = 8; u < N * 16; u += 13) for (let z = 40; z < WH - 6; z += 13) { ctx.beginPath(); ctx.arc(u + ((z / 13) % 2) * 6, z, 1.6, 0, TAU); ctx.fill(); }
   ctx.fillStyle = T(dk(wallR, 0.12)); ctx.fillRect(0, 0, N * 16, 30);
   ctx.fillStyle = T(dk(wallR, 0.25)); ctx.fillRect(0, 28, N * 16, 3); ctx.fillRect(0, 0, N * 16, 4);
 
-  // okno
+  // window
   const wu = 40, ww = 38, wz = 46, wh = 50;
   const sg = ctx.createLinearGradient(0, wz + wh, 0, wz);
   sg.addColorStop(0, SKYC[0]); sg.addColorStop(1, SKYC[2]);
@@ -650,12 +650,12 @@ function drawWalls(r, t, v) {
   ctx.beginPath(); ctx.moveTo(wu + ww + 6, wz + wh + 6); ctx.quadraticCurveTo(wu + ww - 4, wz + 30, wu + ww + 2, wz - 2); ctx.lineTo(wu + ww + 8, wz - 2); ctx.fill();
   ctx.fillStyle = T('#a0703c'); ctx.fillRect(wu - 8, wz - 6, ww + 16, 3);
 
-  // tabuľa s úlohami
+  // chalkboard with tasks
   const bu = 84, bw = 46, bz = 34, bh = 50;
   ctx.fillStyle = T('#9c6b45'); ctx.fillRect(bu - 3, bz - 3, bw + 6, bh + 6);
   ctx.fillStyle = T('#2f5249'); ctx.fillRect(bu, bz, bw, bh);
   const chalk = 'rgba(245,242,230,.92)';
-  ptext('ÚLOHY', bu + bw / 2, bz + bh - 8, '700 5.5px Fredoka, sans-serif', chalk, 'center');
+  ptext('TODO', bu + bw / 2, bz + bh - 8, '700 5.5px Fredoka, sans-serif', chalk, 'center');
   const todos = v.todos;
   if (todos.length) {
     const done = todos.filter((x) => x.status === 'completed').length;
@@ -676,7 +676,7 @@ function drawWalls(r, t, v) {
   }
   ctx.fillStyle = T('#8a5a35'); ctx.fillRect(bu - 4, bz - 6, bw + 8, 3);
 
-  // magický portál
+  // magic portal
   const pc = 146, pz = 52, pi = v.portal;
   const arch = (rad, w) => { ctx.beginPath(); ctx.moveTo(pc - w, 2); ctx.lineTo(pc - w, pz); ctx.arc(pc, pz, rad, Math.PI, 0, true); ctx.lineTo(pc + w, 2); ctx.closePath(); };
   arch(16, 16); ctx.fillStyle = T('#8d8aa6'); ctx.fill();
@@ -694,13 +694,13 @@ function drawWalls(r, t, v) {
   ctx.restore();
 }
 
-// Nábytok: pole [hĺbka, kresliaca funkcia] – zoradí sa spolu s postavičkou.
+// Furniture: array of [depth, draw fn] – sorted together with the character.
 function furniture(r, t, v) {
   const L = [];
   const add = (d, fn) => L.push([d, fn]);
   const active = v.act;
 
-  add(2.1, () => { // knižnica
+  add(2.1, () => { // bookshelf
     box(0, 0.5, 0, 0.85, 2.4, 100, '#9c6b45');
     ctx.save(); planeX(0.85, 2.9);
     ctx.fillStyle = T('#6e4529'); ctx.fillRect(1.5, 3, 35.4, 94);
@@ -716,7 +716,7 @@ function furniture(r, t, v) {
       ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(b.u + 0.5, z0 + b.h - 4, b.w - 1, 1);
     });
     ctx.restore();
-    // rastlinka na vrchu
+    // little plant on top
     const [px, py] = P(0.42, 1.2, 100);
     ctx.fillStyle = T('#d9825b'); ctx.fillRect(px - 4, py - 7, 8, 7);
     ctx.fillStyle = T('#6cbf4f');
@@ -724,14 +724,14 @@ function furniture(r, t, v) {
     ctx.strokeStyle = T('#5aa642'); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(px + 3, py - 3); ctx.quadraticCurveTo(px + 9, py + 10, px + 6, py + 24 + Math.sin(t) * 2); ctx.stroke();
   });
 
-  add(3.6, () => { // kvetináč medzi knižnicou a stolom
+  add(3.6, () => { // flower pot between the bookshelf and the desk
     box(0.25, 3.15, 0, 0.55, 0.55, 15, '#d9825b');
     const [px, py] = P(0.52, 3.42, 15);
     ctx.fillStyle = T('#4fae5a');
     for (let k = 0; k < 7; k++) { const a = -Math.PI / 2 + (k - 3) * 0.38 + Math.sin(t * 0.9 + k) * 0.05; ctx.beginPath(); ctx.ellipse(px + Math.cos(a) * 10, py + Math.sin(a) * 14, 3.2, 9, a + Math.PI / 2, 0, TAU); ctx.fill(); }
   });
 
-  add(6.0, () => { // stôl + monitor
+  add(6.0, () => { // desk + monitor
     for (const [x, y] of [[0.1, 4.1], [1.2, 4.1], [0.1, 6.35], [1.2, 6.35]]) box(x, y, 0, 0.15, 0.15, 34, '#8a5a35');
     box(0.05, 5.5, 16, 1.2, 0.85, 18, '#b07c50');
     box(0, 4.0, 34, 1.5, 2.65, 5, '#c48a58');
@@ -761,29 +761,29 @@ function furniture(r, t, v) {
     if (active === 'coding') { const [mx, my] = P(0.9, 6.1, 48); for (let k = 0; k < 2; k++) { ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(mx + k * 3, my); ctx.quadraticCurveTo(mx + k * 3 + Math.sin(t * 3 + k) * 3, my - 5, mx + k * 3, my - 10); ctx.stroke(); } }
   });
 
-  // stolička
+  // chair
   add(7.0, () => { box(2.12, 5.2, 0, 0.14, 0.14, 20, '#6d6275'); box(1.88, 4.95, 20, 0.7, 0.7, 5, r.pal.chair); });
   add(7.95, () => box(2.55, 4.95, 22, 0.15, 0.7, 26, r.pal.chair));
 
-  add(9.1, () => { // stôl s retro terminálom
+  add(9.1, () => { // desk with the retro terminal
     for (const [x, y] of [[0.1, 7.5], [1.15, 7.5], [0.1, 9.45], [1.15, 9.45]]) box(x, y, 0, 0.12, 0.12, 32, '#7a5240');
     box(0, 7.4, 32, 1.35, 2.2, 6, '#9a7058');
-    box(0.08, 7.9, 38, 0.6, 1.2, 30, '#c9bfa9');                     // zadná časť CRT
-    box(0.68, 7.75, 38, 0.3, 1.5, 36, { top: '#efe8d6', py: '#e2dac8', px: '#d6cdb8' }); // predná maska
+    box(0.08, 7.9, 38, 0.6, 1.2, 30, '#c9bfa9');                     // CRT back
+    box(0.68, 7.75, 38, 0.3, 1.5, 36, { top: '#efe8d6', py: '#e2dac8', px: '#d6cdb8' }); // front bezel
     ctx.save(); planeX(0.98, 9.25);
     drawTerminalScreen(r, t, v);
     ctx.restore();
-    box(1.02, 8.05, 38, 0.28, 0.95, 2, '#ddd5c3');                    // klávesnica
-    box(0.2, 9.05, 38, 0.3, 0.3, 6, '#d9825b');                       // kaktus
+    box(1.02, 8.05, 38, 0.28, 0.95, 2, '#ddd5c3');                    // keyboard
+    box(0.2, 9.05, 38, 0.3, 0.3, 6, '#d9825b');                       // cactus
     const [kx, ky] = P(0.35, 9.2, 44);
     ctx.fillStyle = T('#5aa642'); rrect(kx - 2.5, ky - 11, 5, 12, 2.5); ctx.fill(); rrect(kx + 1.5, ky - 7, 4, 2.4, 1.2); ctx.fill(); rrect(kx + 3.2, ky - 10, 2.2, 5, 1.1); ctx.fill();
   });
-  add(10.6, () => { box(2.17, 8.43, 0, 0.14, 0.14, 18, '#6d6275'); box(1.98, 8.22, 18, 0.55, 0.55, 4, r.pal.chair); }); // stolička
+  add(10.6, () => { box(2.17, 8.43, 0, 0.14, 0.14, 18, '#6d6275'); box(1.98, 8.22, 18, 0.55, 0.55, 4, r.pal.chair); }); // stool
   if (active === 'bash' && v.sub === 'install') {
     add(11.6, () => { box(1.6, 9.0, 0, 0.75, 0.75, 22, '#d4a373'); box(2.45, 9.2, 0, 0.6, 0.6, 16, '#c49060'); box(1.7, 9.1, 22, 0.55, 0.55, 14, '#e0b383'); });
   }
 
-  add(2.9, () => { // glóbus
+  add(2.9, () => { // globe
     box(2.25, 0.75, 0, 0.35, 0.35, 28, '#8a5a35');
     const [gx, gy] = P(2.42, 0.92, 40);
     ctx.save(); ctx.beginPath(); ctx.arc(gx, gy, 8, 0, TAU); ctx.fillStyle = T('#7ec8e3'); ctx.fill(); ctx.clip();
@@ -794,7 +794,7 @@ function furniture(r, t, v) {
     ctx.strokeStyle = T('#c8962e'); ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(gx, gy, 9.5, -1.9, 1.3); ctx.stroke();
   });
 
-  add(4.6, () => { // ďalekohľad
+  add(4.6, () => { // telescope
     const top = P(3.95, 1.1, 40);
     ctx.strokeStyle = T('#8a5a35'); ctx.lineWidth = 1.6;
     for (const f of [P(3.65, 1.35), P(4.25, 1.3), P(3.95, 0.75)]) { ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(f[0], f[1]); ctx.stroke(); }
@@ -805,33 +805,33 @@ function furniture(r, t, v) {
     ctx.lineCap = 'butt';
   });
 
-  add(13.7, () => { box(7.05, 6.0, 16, 1.15, 0.28, 32, r.pal.arm); box(7.0, 6.1, 16, 0.22, 1.15, 12, r.pal.arm); }); // operadlo + ľavá opierka
+  add(13.7, () => { box(7.05, 6.0, 16, 1.15, 0.28, 32, r.pal.arm); box(7.0, 6.1, 16, 0.22, 1.15, 12, r.pal.arm); }); // backrest + left armrest
   add(13.9, () => { box(7.05, 6.1, 0, 1.15, 1.15, 16, dk(r.pal.arm, 0.1)); box(7.2, 6.3, 16, 0.85, 0.95, 4, lt(r.pal.arm, 0.2)); });
   add(14.8, () => box(8.0, 6.1, 16, 0.22, 1.15, 12, r.pal.arm));
-  add(13.6, () => { // stolík s lampou
+  add(13.6, () => { // side table with lamp
     box(8.45, 5.1, 0, 0.5, 0.5, 22, '#9c6b45');
     const [lx, ly] = P(8.7, 5.35, 22);
     ctx.strokeStyle = T('#6d6275'); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly - 18); ctx.stroke();
     ctx.fillStyle = T('#ffd6a0'); ctx.beginPath(); ctx.moveTo(lx - 7, ly - 16); ctx.lineTo(lx + 7, ly - 16); ctx.lineTo(lx + 4, ly - 26); ctx.lineTo(lx - 4, ly - 26); ctx.fill();
   });
 
-  // posteľ (spí v nej po dokončení práce)
+  // bed (sleeps here after finishing work)
   add(16.4, () => {
-    box(7.75, 7.42, 0, 1.75, 0.16, 36, '#8a5a35');                    // čelo
-    box(7.75, 7.58, 0, 1.75, 2.1, 13, '#a87a50');                     // rám
-    box(7.83, 7.63, 13, 1.6, 1.98, 6, '#fff6ea');                     // matrac
-    box(7.98, 7.7, 19, 1.3, 0.5, 4, '#ffffff');                       // vankúš
+    box(7.75, 7.42, 0, 1.75, 0.16, 36, '#8a5a35');                    // headboard
+    box(7.75, 7.58, 0, 1.75, 2.1, 13, '#a87a50');                     // frame
+    box(7.83, 7.63, 13, 1.6, 1.98, 6, '#fff6ea');                     // mattress
+    box(7.98, 7.7, 19, 1.3, 0.5, 4, '#ffffff');                       // pillow
   });
-  add(18.0, () => {                                                    // perina
+  add(18.0, () => {                                                    // duvet
     box(7.8, 8.45, 19, 1.66, 1.2, 3.5, { top: lt(r.pal.rug, 0.15), py: r.pal.rug2, px: dk(r.pal.rug2, 0.1) });
     ctx.save(); planeF(); ctx.translate(0, 0);
     ctx.restore();
     const [a1, b1] = P(7.8, 8.85, 22.5), [a2, b2] = P(9.46, 8.85, 22.5);
     ctx.strokeStyle = rgba(T(lt(r.pal.rug, 0.5)), 0.7); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); ctx.stroke();
   });
-  add(18.6, () => box(7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35'));    // nožné čelo
+  add(18.6, () => box(7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35'));    // footboard
 
-  add(13.2, () => { // maliarsky stojan (prezeranie obrázkov a PDF)
+  add(13.2, () => { // easel (looking at images and PDFs)
     const top = P(9.3, 3.7, 50);
     ctx.strokeStyle = T('#8a5a35'); ctx.lineWidth = 1.6;
     for (const f of [P(8.95, 3.85), P(9.7, 3.85), P(9.3, 3.35)]) { ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(f[0], f[1]); ctx.stroke(); }
@@ -846,7 +846,7 @@ function furniture(r, t, v) {
     ctx.restore();
   });
 
-  // mačka spí na koberci
+  // cat sleeping on the rug
   add(11.3, () => {
     const [cx, cy] = P(3.9, 7.4);
     const alert = active === 'asking';
@@ -865,7 +865,7 @@ function furniture(r, t, v) {
     ctx.lineCap = 'butt';
   });
 
-  // lucerny a kvety na okraji ostrova
+  // lanterns and flowers along the island edge
   add(30, () => {
     for (const f of r.flowers) {
       const [x, y] = P(f.x, f.y);
@@ -882,7 +882,7 @@ function furniture(r, t, v) {
   return L;
 }
 
-// Obsah retro terminálu (rovina obrazovky: u 2–22, v 42–70, v ide hore)
+// Retro terminal content (screen plane: u 2–22, v 42–70, v goes up)
 const SPIN = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
 function drawTerminalScreen(r, t, v) {
   ctx.fillStyle = '#0a140f'; ctx.fillRect(2, 42, 20.5, 28);
@@ -895,7 +895,7 @@ function drawTerminalScreen(r, t, v) {
     if (Math.floor(t * 2) % 2) { ctx.fillStyle = D; ctx.fillRect(5.6, 65.6, 1.8, 2.6); }
     ctx.restore(); return;
   }
-  const el = (performance.now() - r.recvAt) / 1000;                    // čas od spustenia príkazu
+  const el = (performance.now() - r.recvAt) / 1000;                    // time since the command started
   const cmd = String(r.data.detail || '').slice(0, 13);
   ptext('$ ' + cmd, 3.2, 66, F, G);
   const line = (i, txt, col) => ptext(txt, 3.2, 61 - i * 4.3, F, col || D);
@@ -924,14 +924,14 @@ function drawTerminalScreen(r, t, v) {
     line(0, SPIN[Math.floor(t * 10) % SPIN.length] + ' running…', G);
     line(1, 'elapsed ' + Math.floor(el) + 's');
   } else {
-    const off = (t * 9) % 4.3;                                          // rolujúci výstup
+    const off = (t * 9) % 4.3;                                          // scrolling output
     for (let i = 0; i < 5; i++) { const w = 4 + ((i * 7 + r.seq) % 13); ctx.fillStyle = D; ctx.fillRect(3.2, 58 - i * 4.3 + off - 4.3, w, 1.5); }
   }
   if (Math.floor(t * 2.5) % 2) { ctx.fillStyle = G; ctx.fillRect(19.4, 43.5, 1.8, 2.6); }
   ctx.restore();
 }
 
-// ───────────────────────── logika jednej izby ─────────────────────────
+// ───────────────────────── per-room logic ─────────────────────────
 function visualAct(r, now) {
   const s = r.data;
   if (s.ending) return 'leave';
@@ -942,7 +942,7 @@ function visualAct(r, now) {
   return a;
 }
 
-// ── malí Claudovia (subagenti) ──
+// ── little Claudes (subagents) ──
 const KID = { lvl: 0, name: 'mini', size: 0.5, col: '#EE9C7C', aura: 0 };
 const KID_OFF = [[0.75, 0.75], [-0.35, 1.05], [1.05, -0.45], [0.35, 1.45], [1.35, 0.55], [-0.55, 0.45]];
 function syncKids(r, now) {
@@ -953,7 +953,7 @@ function syncKids(r, now) {
   for (let i = 0; i < n; i++) {
     const d = list[i] || { id: 'anon' + i, act: '' };
     let k = r.kids.get(d.id);
-    if (!k && !String(d.id).startsWith('anon')) {                      // skutočné id prevezme čakajúce „anon“ dieťa
+    if (!k && !String(d.id).startsWith('anon')) {                      // a real id takes over a waiting 'anon' kid
       const anon = [...r.kids.values()].find((x) => String(x.id).startsWith('anon') && !x.gone && !seen.has(x.id));
       if (anon) { r.kids.delete(anon.id); anon.id = d.id; k = anon; r.kids.set(d.id, k); }
     }
@@ -1003,8 +1003,8 @@ function updateRoom(r, t, dt, now) {
 
 function emitters(r, t, dt, now, v, cp, K, head) {
   const a = v.act;
-  const [hx, hy] = cp; // stred tela postavičky v lokálnych súradniciach
-  // efekty podľa modelu: Fable sála iskry, Opus jemne žeravie, Haiku púšťa kvietky
+  const [hx, hy] = cp; // character body centre in local coordinates
+  // per-model effects: Fable throws sparks, Opus glows softly, Haiku drops petals
   if (K.lvl >= 4 && every(r, 'ember', dt, 0.09)) emit(r, { type: 'spark', x: hx + (Math.random() - 0.5) * 26, y: hy + 6 - Math.random() * 20, vx: (Math.random() - 0.5) * 8, vy: -18 - Math.random() * 18, life: 1.3, size: 1.2 + Math.random() * 1.3, color: Math.random() < 0.6 ? '#ffb347' : '#ff6a2a' });
   if (K.lvl === 3 && every(r, 'ember', dt, 0.4)) emit(r, { type: 'spark', x: hx + (Math.random() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   if (K.lvl === 1 && every(r, 'petal', dt, 1.6)) emit(r, { type: 'text', text: '✿', x: hx + (Math.random() - 0.5) * 16, y: hy - 18, vx: 4, vy: -8, life: 2, size: 6, color: '#ff9cc2' });
@@ -1140,11 +1140,11 @@ function drawRoom(r, t, dt, now) {
   };
   items.push([r.x + r.y + 0.05, () => {
     ctx.save(); ctx.translate(cx, cy);
-    if (inBed) ctx.scale(CS * 0.95, CS * 0.8); else ctx.scale(cs, cs); // v posteli: zakrytý perinou po oči
+    if (inBed) ctx.scale(CS * 0.95, CS * 0.8); else ctx.scale(cs, cs); // in bed: tucked under the duvet up to the eyes
     drawClaude(charObj); ctx.restore();
   }]);
 
-  // malí Claudovia = bežiaci subagenti
+  // little Claudes = running subagents
   syncKids(r, now);
   const kidBubbles = [];
   for (const k of r.kids.values()) {
@@ -1163,11 +1163,11 @@ function drawRoom(r, t, dt, now) {
   items.sort((p, q) => p[0] - q[0]);
   for (const [, fn] of items) fn();
 
-  // zhasnuté svetlá, keď spí v posteli
+  // lights off while sleeping in bed
   r.dark += ((a === 'sleep' && inBed ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
   if (r.dark > 0.01) poly([P(-0.4, -0.4, WH + 6), P(N, -0.4, WH + 6), P(N, -0.4, 0), P(N, N, 0), P(-0.4, N, 0), P(-0.4, N, WH + 6)], `rgba(12,10,46,${0.6 * r.dark})`);
 
-  // svetlá (aditívne)
+  // lights (additive)
   ctx.globalCompositeOperation = 'lighter';
   const lit = 1 - 0.9 * r.dark, lamp = (0.18 + 0.5 * NIGHT) * lit;
   const [lx, ly] = P(8.7, 5.35, 30); glow(lx, ly, 70, '#ffc874', lamp * (a === 'lounge' ? 1 : 0.6));
@@ -1179,14 +1179,14 @@ function drawRoom(r, t, dt, now) {
   for (const [x, y] of [[-M + 0.35, N + M - 0.35], [N + M - 0.35, N + M - 0.35], [N + M - 0.35, -M + 0.35]]) { const [gx, gy] = P(x, y, 29); glow(gx, gy, 22, '#ffd36b', 0.1 + 0.3 * NIGHT); }
   ctx.globalCompositeOperation = 'source-over';
 
-  // chrobák pri chybe
+  // bug on error
   if (r.bug) {
     const k = (now - r.bug.t0) / 1000;
     if (k > 4) r.bug = null;
     else { const ang = k * 2.4; const [bx, by] = P(r.x + Math.cos(ang) * 0.75, r.y + Math.sin(ang) * 0.75); ctx.globalAlpha = clamp(4 - k, 0, 1); drawBugAt(bx, by, t); ctx.globalAlpha = 1; }
   }
 
-  // efekty, bublina, holubica, lietadielko/raketa
+  // effects, bubble, dove, paper plane/rocket
   const head = inBed ? [cx + 14, cy - charTop(K) * CS * 0.8 - 2] : [cx, cy - (charTop(K) + (K.lvl >= 4 && !charObj.sit ? 7 : 0) + 4) * cs - (pose === 'cheer' ? 6 : 0)];
   emitters(r, t, dt, now, v, [cx, cy - 13 * cs], K, head);
   drawParticles(r, dt);
@@ -1213,7 +1213,7 @@ function drawRoom(r, t, dt, now) {
   }
 }
 
-// ───────────────────────── dáta: server alebo ukážka ─────────────────────────
+// ───────────────────────── data: server or demo ─────────────────────────
 const rooms = new Map();
 let serverSessions = [], demoSessions = [], demo = false, connected = false, focusKey = null;
 const sessionsNow = () => (demo ? demoSessions : serverSessions);
@@ -1258,26 +1258,26 @@ function connect() {
 }
 function setConn(ok) {
   connected = ok;
-  document.getElementById('conn-state').textContent = ok ? 'Server beží a počúva tvoje terminály ✓' : 'Server nebeží – spusti ho príkazom node server.js (alebo vyskúšaj ✨ Ukážku).';
+  document.getElementById('conn-state').textContent = ok ? 'Server is running and listening to your terminals ✓' : 'Server is not running – start it with node server.js (or try the ✨ Demo).';
 }
 
-// Ukážka: vymyslení agenti, ktorí striedajú činnosti.
+// Demo: made-up agents switching between activities.
 const DEMO_STEPS = [
-  ['coding', 'edit', '✏️', 'Upravuje kód', 'src/components/Cart.tsx'], ['coding', 'docs', '🪶', 'Píše dokumentáciu', 'README.md'],
-  ['reading', '', '📖', 'Číta súbor', 'src/api/routes.ts'], ['searching', 'grep', '🔎', 'Hľadá v kóde', 'useEffect\\('],
-  ['viewing', '', '🖼️', 'Prezerá obrázok / PDF', 'mockup.png'],
-  ['research', 'search', '🔭', 'Robí research na webe', 'najlepšie praktiky pre SSE v Node'], ['research', 'fetch', '🌐', 'Číta webovú stránku', 'developer.mozilla.org'],
-  ['bash', 'test', '🧪', 'Spúšťa testy', 'npm test'], ['bash', 'git', '🌿', 'Pracuje s gitom', 'git commit -m "fix"'],
-  ['bash', 'push', '🛫', 'Posiela zmeny na git (push)', 'git push'], ['bash', 'deploy', '🚀', 'Nasadzuje (deploy)', 'vercel deploy'],
-  ['bash', 'install', '📦', 'Inštaluje balíčky', 'npm install zod'], ['bash', 'build', '⚙️', 'Builduje projekt', 'npm run build'],
-  ['bash', 'db', '🗄️', 'Pracuje s databázou', 'psql -c "select…"'], ['bash', 'lint', '✨', 'Upratuje kód (lint/format)', 'ruff check .'],
-  ['bash', 'watch', '⏳', 'Sleduje beh na pozadí', 'trénovanie modelu'], ['bash', 'script', '▶️', 'Spúšťa skript', 'python train.py'],
-  ['planning', 'todo', '📋', 'Plánuje úlohy', ''], ['magic', 'mcp', '🔮', 'Kúzli cez MCP: github', 'create_pull_request'],
-  ['summon', '', '🐣', 'Posiela malého Clauda (subagent)', 'Preskúmaj API endpointy'], ['asking', 'question', '❓', 'Pýta sa ťa otázku', 'Ktorú databázu chceš použiť?'],
-  ['thinking', 'prompt', '💌', 'Dostal od teba úlohu', 'Pridaj do košíka zľavové kupóny'], ['compact', '', '🧹', 'Upratuje si pamäť (kompaktovanie)', ''],
-  ['idle', 'done', '💤', 'Hotovo – ide spať', ''], ['magic', 'mail', '🕊️', 'Posiela správu inému agentovi', 'tester'],
+  ['coding', 'edit', '✏️', 'Editing code', 'src/components/Cart.tsx'], ['coding', 'docs', '🪶', 'Writing docs', 'README.md'],
+  ['reading', '', '📖', 'Reading a file', 'src/api/routes.ts'], ['searching', 'grep', '🔎', 'Searching the code', 'useEffect\\('],
+  ['viewing', '', '🖼️', 'Looking at an image / PDF', 'mockup.png'],
+  ['research', 'search', '🔭', 'Researching the web', 'best practices for SSE in Node'], ['research', 'fetch', '🌐', 'Reading a web page', 'developer.mozilla.org'],
+  ['bash', 'test', '🧪', 'Running tests', 'npm test'], ['bash', 'git', '🌿', 'Working with git', 'git commit -m "fix"'],
+  ['bash', 'push', '🛫', 'Pushing to git', 'git push'], ['bash', 'deploy', '🚀', 'Deploying', 'vercel deploy'],
+  ['bash', 'install', '📦', 'Installing packages', 'npm install zod'], ['bash', 'build', '⚙️', 'Building the project', 'npm run build'],
+  ['bash', 'db', '🗄️', 'Working with the database', 'psql -c "select…"'], ['bash', 'lint', '✨', 'Tidying code (lint/format)', 'ruff check .'],
+  ['bash', 'watch', '⏳', 'Watching a background job', 'model training'], ['bash', 'script', '▶️', 'Running a script', 'python train.py'],
+  ['planning', 'todo', '📋', 'Planning tasks', ''], ['magic', 'mcp', '🔮', 'Casting MCP magic: github', 'create_pull_request'],
+  ['summon', '', '🐣', 'Sending out a little Claude (subagent)', 'Explore the API endpoints'], ['asking', 'question', '❓', 'Asking you a question', 'Which database do you want to use?'],
+  ['thinking', 'prompt', '💌', 'Got a task from you', 'Add discount coupons to the cart'], ['compact', '', '🧹', 'Tidying up memory (compacting)', ''],
+  ['idle', 'done', '💤', 'Done – going to sleep', ''], ['magic', 'mail', '🕊️', 'Messaging another agent', 'tester'],
 ];
-const DEMO_TODOS = ['Navrhnúť schému', 'Pridať API endpoint', 'Napísať testy', 'Opraviť košík', 'Aktualizovať README', 'Deploy na staging'];
+const DEMO_TODOS = ['Design the schema', 'Add an API endpoint', 'Write tests', 'Fix the cart', 'Update README', 'Deploy to staging'];
 function demoTick(now) {
   for (const s of demoSessions) {
     if (params.get('act')) { if (s.act !== params.get('act') || (params.get('sub') && s.sub !== params.get('sub'))) { const st = DEMO_STEPS.find((x) => x[0] === params.get('act') && (!params.get('sub') || x[1] === params.get('sub'))); [s.act, s.sub, s.icon, s.text, s.detail] = st; s.seq++; } if (params.get('kids')) { s.subagents = +params.get('kids'); if (!s.kids.length) s.kids = ['reading', 'searching', 'bash', 'coding'].slice(0, s.subagents).map((a, i) => { const ks = DEMO_STEPS.find((x) => x[0] === a); return { id: 'k' + i, act: ks[0], sub: ks[1], icon: ks[2], text: ks[3], detail: ks[4] }; }); } continue; }
@@ -1303,18 +1303,18 @@ function demoTick(now) {
   }
 }
 function startDemo() {
-  const names = ['eshop-frontend', 'ml-pipeline', 'diplomovka', 'api-server'].slice(0, clamp(+params.get('demo') || 4, 1, 4));
+  const names = ['eshop-frontend', 'ml-pipeline', 'thesis', 'api-server'].slice(0, clamp(+params.get('demo') || 4, 1, 4));
   const now = performance.now();
   demoSessions = names.map((p, i) => {
     const st = DEMO_STEPS[(i * 5) % DEMO_STEPS.length];
     let model = [{ family: 'fable', label: 'Fable 5.2' }, { family: 'opus', label: 'Opus 5.5' }, { family: 'sonnet', label: 'Sonnet 5.5' }, { family: 'haiku', label: 'Haiku 5.5' }][i];
-    if (params.get('model')) model = { family: params.get('model'), label: params.get('model') }; // ?model=opus – testovanie
+    if (params.get('model')) model = { family: params.get('model'), label: params.get('model') }; // ?model=opus – for testing
     const effort = params.get('effort') || ['max', 'high', 'medium', 'low'][i];
-    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projekty/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Číta súbor', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Hľadá v kóde', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
+    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projects/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Reading a file', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Searching the code', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
   });
 }
 
-// ───────────────────────── rozloženie a karty ─────────────────────────
+// ───────────────────────── layout and cards ─────────────────────────
 const LW = 410, LTOP = -190, CARD_Y = 262, LH = 640;
 function layout(list) {
   const top = 70, availW = W - 20, availH = H - top - 10;
@@ -1340,7 +1340,7 @@ const cardsEl = document.getElementById('cards');
 const cardEls = new Map();
 const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtDur = (ms) => { const m = Math.floor(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
-const fmtTime = (t) => new Date(t).toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' });
+const fmtTime = (t) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
 function updateCards(lay, now) {
   const keep = new Set();
@@ -1360,15 +1360,15 @@ function updateCards(lay, now) {
     el.sign.style.opacity = el.card.style.opacity = alpha;
     const va = r.vact;
     let icon = d.icon, text = d.text, detail = d.detail;
-    if (va === 'thinking' && d.act !== 'thinking') { icon = '💭'; text = 'Premýšľa, čo ďalej'; detail = `naposledy: ${d.text}${d.detail ? ' · ' + d.detail : ''}`; }
-    if (va === 'lounge') { icon = '📖'; text = 'Čaká na prvú úlohu (číta si v kresle)'; }
-    if (va === 'celebrate') { icon = '🎉'; text = 'Hotovo!'; }
-    if (va === 'sleep') { icon = '💤'; text = d.sub === 'waiting' ? 'Spí a čaká na teba' : 'Hotovo – spí v posteli'; detail = 'pošli mu novú úlohu a zobudí sa'; }
-    if (r.bug && now - r.bug.t0 < 3500) { icon = '🐛'; text = 'Narazil na chybu'; }
+    if (va === 'thinking' && d.act !== 'thinking') { icon = '💭'; text = 'Thinking about what to do next'; detail = `last: ${d.text}${d.detail ? ' · ' + d.detail : ''}`; }
+    if (va === 'lounge') { icon = '📖'; text = 'Waiting for the first task (reading in the armchair)'; }
+    if (va === 'celebrate') { icon = '🎉'; text = 'Done!'; }
+    if (va === 'sleep') { icon = '💤'; text = d.sub === 'waiting' ? 'Sleeping, waiting for you' : 'Done – asleep in bed'; detail = 'send it a new task to wake it up'; }
+    if (r.bug && now - r.bug.t0 < 3500) { icon = '🐛'; text = 'Hit an error'; }
     const done = (d.todos || []).filter((x) => x.status === 'completed').length;
     const meta = [
-      d.model ? `${['', '🌱', '🧡', '🕶️', '🔥'][tierOf(d.model).lvl]} ${d.model.label}` : '', d.effort ? `🧠 reasoning: ${d.effort}` : '', `⏱ ${fmtDur(Date.now() - d.startedAt)}`, `🔧 ${d.counts.tools} nástrojov`, d.files ? `📄 ${d.files} súborov` : '',
-      d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '', r.kids.size ? `🐣 ${r.kids.size} ${r.kids.size === 1 ? 'malý Claude' : 'malí Claudovia'}` : '',
+      d.model ? `${['', '🌱', '🧡', '🕶️', '🔥'][tierOf(d.model).lvl]} ${d.model.label}` : '', d.effort ? `🧠 reasoning: ${d.effort}` : '', `⏱ ${fmtDur(Date.now() - d.startedAt)}`, `🔧 ${d.counts.tools} tools`, d.files ? `📄 ${d.files} files` : '',
+      d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '', r.kids.size ? `🐣 ${r.kids.size} ${r.kids.size === 1 ? 'little Claude' : 'little Claudes'}` : '',
     ].filter(Boolean);
     const showLog = s > 0.62;
     const html = `<div class="act"><span class="ic">${esc(icon)}</span><span>${esc(text)}</span></div>`
@@ -1407,27 +1407,27 @@ const $ = (id) => document.getElementById(id);
 $('btn-legend').onclick = () => $('legend').classList.toggle('hidden');
 $('legend-close').onclick = () => $('legend').classList.add('hidden');
 $('legend').onclick = (e) => { if (e.target.id === 'legend') $('legend').classList.add('hidden'); };
-$('btn-demo').onclick = () => { demo = !demo; if (demo) startDemo(); $('btn-demo').classList.toggle('on', demo); $('btn-demo').textContent = demo ? '✨ Ukážka zap.' : '✨ Ukážka'; };
+$('btn-demo').onclick = () => { demo = !demo; if (demo) startDemo(); $('btn-demo').classList.toggle('on', demo); $('btn-demo').textContent = demo ? '✨ Demo on' : '✨ Demo'; };
 $('legend-grid').innerHTML = Object.values(ACT_INFO).map(([ic, title, tools]) => `<div><span class="ic">${ic}</span><span><b>${title}</b><small>${tools}</small></span></div>`).join('')
-  + [['🌱', 'Haiku', 'malý Claude s klíčkom a líčkami'], ['🧡', 'Sonnet', 'klasický Claude z terminálu'], ['🕶️', 'Opus', 'pixelové slnečné okuliare, plášť, žeravá aura'], ['🔥', 'Fable / Mythos', 'levituje, žiariace oči, ohnivá koruna, kruh rún']]
+  + [['🌱', 'Haiku', 'small Claude with a sprout and blush'], ['🧡', 'Sonnet', 'the classic Claude from the terminal'], ['🕶️', 'Opus', 'pixel sunglasses, cape, glowing aura'], ['🔥', 'Fable / Mythos', 'levitates, glowing eyes, flame crown, rune ring']]
     .map(([ic, n, d]) => `<div><span class="ic">${ic}</span><span><b>Claude ${n}</b><small>${d}</small></span></div>`).join('')
-  + `<div><span class="ic">🧠</span><span><b>Reasoning (effort)</b><small>stĺpčeky pri hlave: low ▮ · medium ▮▮ · high ▮▮▮ · xhigh ▮▮▮▮ · max ▮▮▮▮▮ – pri premýšľaní pulzujú</small></span></div>`;
+  + `<div><span class="ic">🧠</span><span><b>Reasoning (effort)</b><small>bars next to the head: low ▮ · medium ▮▮ · high ▮▮▮ · xhigh ▮▮▮▮ · max ▮▮▮▮▮ – they pulse while thinking</small></span></div>`;
 
 let notifiedAsking = new Set();
 function updateHud(now) {
   const list = sessionsNow().filter((s) => !s.ending);
   const waiting = [...rooms.values()].filter((r) => r.vact === 'asking');
-  $('chip-agents').textContent = `🧙 ${list.length} ${list.length === 1 ? 'agent' : list.length >= 2 && list.length <= 4 ? 'agenti' : 'agentov'}`;
+  $('chip-agents').textContent = `🧙 ${list.length} ${list.length === 1 ? 'agent' : 'agents'}`;
   $('chip-wait').classList.toggle('hidden', !waiting.length);
-  $('chip-wait').textContent = `🔔 ${waiting.length} čaká na teba`;
-  $('chip-clock').textContent = new Date().toLocaleTimeString('sk-SK', { hour: '2-digit', minute: '2-digit' });
+  $('chip-wait').textContent = `🔔 ${waiting.length} waiting for you`;
+  $('chip-clock').textContent = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   document.title = waiting.length ? `(🔔${waiting.length}) Agentovo` : 'Agentovo';
   $('empty').classList.toggle('hidden', rooms.size > 0);
-  // systémová notifikácia, keď agent čaká a okno nie je v popredí
+  // system notification when an agent waits and the window is in the background
   for (const r of waiting) {
     const id = r.key + ':' + r.data.seq;
     if (!notifiedAsking.has(id) && document.hidden && !demo && 'Notification' in window && Notification.permission === 'granted') {
-      new Notification(`Agent v „${r.data.project}“ ťa potrebuje`, { body: r.data.detail || r.data.text, tag: r.key });
+      new Notification(`The agent in “${r.data.project}” needs you`, { body: r.data.detail || r.data.text, tag: r.key });
     }
     notifiedAsking.add(id);
   }
@@ -1435,7 +1435,7 @@ function updateHud(now) {
 }
 addEventListener('click', () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); }, { once: true });
 
-// ───────────────────────── hlavná slučka ─────────────────────────
+// ───────────────────────── main loop ─────────────────────────
 let lastT = performance.now(), hudAt = 0;
 const params = new URLSearchParams(location.search);
 const hourOverride = params.has('hour') ? +params.get('hour') : null;
@@ -1477,7 +1477,7 @@ function step(nowMs) {
     try { drawRoom(r, t, dt, nowMs); } catch (err) { reportError(err); }
     ctx.restore();
   }
-  for (const [k, r] of rooms) if (!lay.find((L) => L.r === r)) { /* skrytá pri fokuse */ updateRoom(r, t, dt, nowMs); }
+  for (const [k, r] of rooms) if (!lay.find((L) => L.r === r)) { /* hidden while focused */ updateRoom(r, t, dt, nowMs); }
   updateCards(lay, nowMs);
   if (focusKey) for (const [k, el] of cardEls) if (k !== focusKey) { el.sign.style.opacity = el.card.style.opacity = 0; }
   if (nowMs - hudAt > 500) { hudAt = nowMs; updateHud(nowMs); }
@@ -1486,7 +1486,7 @@ function step(nowMs) {
 
 if (params.has('demo')) $('btn-demo').click();
 connect();
-// ?warm=N – pred prvým vykreslením odsimuluje N sekúnd (na screenshoty a testy)
+// ?warm=N – simulate N seconds before the first frame (for screenshots and tests)
 let warmed = false;
 function warmUp() {
   if (warmed || !params.has('warm')) return;

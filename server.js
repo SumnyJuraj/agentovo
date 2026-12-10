@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Agentovo – malý server bez závislostí.
-// Prijíma udalosti z Claude Code hookov (POST /event), drží stav agentov
-// a posiela ho prehliadaču cez Server-Sent Events (GET /events).
+// Agentovo – a tiny zero-dependency server.
+// Receives events from Claude Code hooks (POST /event), keeps the agents' state
+// and streams it to the browser via Server-Sent Events (GET /events).
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -38,17 +38,17 @@ function bashKind(cmd) {
 }
 
 const BASH = {
-  test: ['🧪', 'Spúšťa testy'],
-  push: ['🛫', 'Posiela zmeny na git (push)'],
-  git: ['🌿', 'Pracuje s gitom'],
-  install: ['📦', 'Inštaluje balíčky'],
-  deploy: ['🚀', 'Nasadzuje (deploy)'],
-  lint: ['✨', 'Upratuje kód (lint/format)'],
-  build: ['⚙️', 'Builduje projekt'],
-  db: ['🗄️', 'Pracuje s databázou'],
-  look: ['🗂️', 'Prezerá súbory v termináli'],
-  script: ['▶️', 'Spúšťa skript'],
-  run: ['💻', 'Píše príkazy v termináli'],
+  test: ['🧪', 'Running tests'],
+  push: ['🛫', 'Pushing to git'],
+  git: ['🌿', 'Working with git'],
+  install: ['📦', 'Installing packages'],
+  deploy: ['🚀', 'Deploying'],
+  lint: ['✨', 'Tidying code (lint/format)'],
+  build: ['⚙️', 'Building the project'],
+  db: ['🗄️', 'Working with the database'],
+  look: ['🗂️', 'Browsing files in the terminal'],
+  script: ['▶️', 'Running a script'],
+  run: ['💻', 'Typing commands in the terminal'],
 };
 const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|pdf|ico)$/i;
 const DOC = /\.(md|mdx|txt|rst|tex|adoc|org)$/i;
@@ -56,39 +56,39 @@ const DOC = /\.(md|mdx|txt|rst|tex|adoc|org)$/i;
 function classifyTool(name, input = {}) {
   const file = base(input.file_path || input.notebook_path || input.path || '');
   switch (name) {
-    case 'Edit': case 'MultiEdit': return DOC.test(file) ? ['coding', 'docs', '🪶', 'Píše dokumentáciu', file] : ['coding', 'edit', '✏️', 'Upravuje kód', file];
-    case 'Write': return DOC.test(file) ? ['coding', 'docs', '🪶', 'Píše dokumentáciu', file] : ['coding', 'write', '📝', 'Píše nový súbor', file];
-    case 'NotebookEdit': return ['coding', 'notebook', '📓', 'Upravuje notebook', file];
-    case 'Read': return IMG.test(file) ? ['viewing', '', '🖼️', 'Prezerá obrázok / PDF', file] : ['reading', '', '📖', 'Číta súbor', file];
-    case 'LSP': return ['reading', 'lsp', '🧭', 'Skúma kód cez LSP', input.operation || file];
-    case 'Grep': return ['searching', 'grep', '🔎', 'Hľadá v kóde', input.pattern];
-    case 'Glob': return ['searching', 'glob', '🔎', 'Hľadá súbory', input.pattern];
-    case 'ToolSearch': return ['searching', 'tools', '🧰', 'Hľadá vhodný nástroj', input.query];
-    case 'WebSearch': return ['research', 'search', '🔭', 'Robí research na webe', input.query];
-    case 'WebFetch': return ['research', 'fetch', '🌐', 'Číta webovú stránku', host(input.url)];
+    case 'Edit': case 'MultiEdit': return DOC.test(file) ? ['coding', 'docs', '🪶', 'Writing docs', file] : ['coding', 'edit', '✏️', 'Editing code', file];
+    case 'Write': return DOC.test(file) ? ['coding', 'docs', '🪶', 'Writing docs', file] : ['coding', 'write', '📝', 'Writing a new file', file];
+    case 'NotebookEdit': return ['coding', 'notebook', '📓', 'Editing a notebook', file];
+    case 'Read': return IMG.test(file) ? ['viewing', '', '🖼️', 'Looking at an image / PDF', file] : ['reading', '', '📖', 'Reading a file', file];
+    case 'LSP': return ['reading', 'lsp', '🧭', 'Exploring code via LSP', input.operation || file];
+    case 'Grep': return ['searching', 'grep', '🔎', 'Searching the code', input.pattern];
+    case 'Glob': return ['searching', 'glob', '🔎', 'Looking for files', input.pattern];
+    case 'ToolSearch': return ['searching', 'tools', '🧰', 'Looking for the right tool', input.query];
+    case 'WebSearch': return ['research', 'search', '🔭', 'Researching the web', input.query];
+    case 'WebFetch': return ['research', 'fetch', '🌐', 'Reading a web page', host(input.url)];
     case 'Bash': {
       const k = bashKind(input.command);
-      if (k === 'net') return ['research', 'net', '🌐', 'Sťahuje z internetu', input.description || input.command];
+      if (k === 'net') return ['research', 'net', '🌐', 'Downloading from the internet', input.description || input.command];
       return ['bash', k, BASH[k][0], BASH[k][1], input.description || input.command];
     }
-    case 'BashOutput': case 'Monitor': return ['bash', 'watch', '⏳', 'Sleduje beh na pozadí', input.description || ''];
-    case 'KillShell': case 'TaskStop': return ['bash', 'run', '🛑', 'Zastavuje proces', ''];
-    case 'Task': case 'Agent': return ['summon', '', '🐣', 'Posiela malého Clauda (subagent)', input.description || input.subagent_type];
-    case 'TodoWrite': return ['planning', 'todo', '📋', 'Plánuje úlohy', ''];
+    case 'BashOutput': case 'Monitor': return ['bash', 'watch', '⏳', 'Watching a background job', input.description || ''];
+    case 'KillShell': case 'TaskStop': return ['bash', 'run', '🛑', 'Stopping a process', ''];
+    case 'Task': case 'Agent': return ['summon', '', '🐣', 'Sending out a little Claude (subagent)', input.description || input.subagent_type];
+    case 'TodoWrite': return ['planning', 'todo', '📋', 'Planning tasks', ''];
     case 'TaskCreate': case 'TaskUpdate': case 'TaskList': case 'TaskGet':
-      return ['planning', 'task', '📋', 'Spravuje zoznam úloh', input.subject || input.title || ''];
-    case 'EnterPlanMode': return ['planning', 'plan', '📐', 'Kreslí plán', ''];
-    case 'ExitPlanMode': return ['asking', 'plan', '📐', 'Ukazuje ti plán na schválenie', ''];
-    case 'AskUserQuestion': return ['asking', 'question', '❓', 'Pýta sa ťa otázku', (input.questions?.[0]?.question) || ''];
-    case 'Skill': return ['magic', 'skill', '✨', 'Používa schopnosť (skill)', input.skill || input.command];
-    case 'SendMessage': return ['magic', 'mail', '🕊️', 'Posiela správu inému agentovi', input.to || ''];
-    case 'EnterWorktree': case 'ExitWorktree': return ['bash', 'git', '🌿', 'Prepína worktree', ''];
+      return ['planning', 'task', '📋', 'Managing the task list', input.subject || input.title || ''];
+    case 'EnterPlanMode': return ['planning', 'plan', '📐', 'Drafting a plan', ''];
+    case 'ExitPlanMode': return ['asking', 'plan', '📐', 'Showing you the plan for approval', ''];
+    case 'AskUserQuestion': return ['asking', 'question', '❓', 'Asking you a question', (input.questions?.[0]?.question) || ''];
+    case 'Skill': return ['magic', 'skill', '✨', 'Using a skill', input.skill || input.command];
+    case 'SendMessage': return ['magic', 'mail', '🕊️', 'Messaging another agent', input.to || ''];
+    case 'EnterWorktree': case 'ExitWorktree': return ['bash', 'git', '🌿', 'Switching worktree', ''];
     default:
       if (name.startsWith('mcp__')) {
         const [, server, tool] = name.split('__');
-        return ['magic', 'mcp', '🔮', 'Kúzli cez MCP: ' + server.replace(/^claude_ai_|^plugin_/, ''), tool];
+        return ['magic', 'mcp', '🔮', 'Casting MCP magic: ' + server.replace(/^claude_ai_|^plugin_/, ''), tool];
       }
-      return ['bash', 'run', '🛠️', 'Používa nástroj ' + name, ''];
+      return ['bash', 'run', '🛠️', 'Using tool ' + name, ''];
   }
 }
 
@@ -107,7 +107,7 @@ function newSession(key, ev, now) {
   return {
     key, sessionId: ev.session_id, pid: ev.claude_pid || null, cwd: ev.cwd || '', project: base(ev.cwd),
     startedAt: now, lastAt: now, seq: 0,
-    act: 'arrive', sub: '', icon: '👋', text: 'Prichádza do kancelárie', detail: '', phase: 'pre',
+    act: 'arrive', sub: '', icon: '👋', text: 'Arriving at the office', detail: '', phase: 'pre',
     todos: [], subagents: 0, helper: '', err: 0, ending: false, endAt: 0,
     counts: { tools: 0, edits: 0, reads: 0, searches: 0, web: 0, bash: 0, agents: 0, prompts: 0 },
     files: 0, history: [], model: null, effort: '', kids: [],
@@ -140,10 +140,10 @@ function handle(ev) {
   if (ev.effort_level) s.effort = ev.effort_level;
   if (s.ending && e !== 'SessionEnd') { s.ending = false; s.endAt = 0; }
 
-  // Udalosti zo subagenta patria malému Claudovi (dieťaťu), nie hlavnému agentovi.
+  // Subagent events belong to a little Claude (kid), not to the main agent.
   if (ev.agent_id && (e === 'PreToolUse' || e === 'PostToolUse' || e === 'PostToolUseFailure')) {
     let kid = s.kids.find((k) => k.id === ev.agent_id);
-    if (!kid) { kid = { id: ev.agent_id, type: ev.agent_type || '', act: '', sub: '', icon: '🐣', text: 'Pustil sa do práce', detail: '', bornAt: now }; s.kids.push(kid); }
+    if (!kid) { kid = { id: ev.agent_id, type: ev.agent_type || '', act: '', sub: '', icon: '🐣', text: 'Getting to work', detail: '', bornAt: now }; s.kids.push(kid); }
     kid.lastAt = now;
     if (e === 'PreToolUse') {
       const [act, sub, icon, text, detail] = classifyTool(ev.tool_name || '', ev.tool_input || {});
@@ -158,11 +158,11 @@ function handle(ev) {
     case 'SessionStart':
       if (ev.source === 'compact') break;
       setAct(s, 'arrive', ev.source || '', '👋',
-        ev.source === 'resume' ? 'Vrátil sa k rozrobenej práci' : ev.source === 'clear' ? 'Začína s čistým stolom' : 'Prichádza do kancelárie', '', now);
+        ev.source === 'resume' ? 'Back to unfinished work' : ev.source === 'clear' ? 'Starting with a clean desk' : 'Arriving at the office', '', now);
       break;
     case 'UserPromptSubmit':
       s.counts.prompts++;
-      setAct(s, 'thinking', 'prompt', '💌', 'Dostal od teba úlohu', ev.prompt, now);
+      setAct(s, 'thinking', 'prompt', '💌', 'Got a task from you', ev.prompt, now);
       break;
     case 'PreToolUse': {
       const name = ev.tool_name || '';
@@ -194,7 +194,7 @@ function handle(ev) {
       s.lastAt = now;
       if (ev.tool_name === 'Task' || ev.tool_name === 'Agent') {
         s.subagents = Math.max(0, s.subagents - 1);
-        // dobehnutý subagent: odíde najstaršie neaktívne dieťa
+        // a subagent finished: the least recently active kid leaves
         if (s.kids.length > s.subagents) { s.kids.sort((a, b) => (a.lastAt || 0) - (b.lastAt || 0)); s.kids.shift(); }
         if (!s.subagents && !s.kids.length) s.helper = '';
       }
@@ -205,15 +205,15 @@ function handle(ev) {
     case 'Notification': {
       const msg = String(ev.message || '');
       const type = ev.notification_type || '';
-      if (type === 'permission_prompt' || /permission/i.test(msg)) setAct(s, 'asking', 'permission', '🔔', 'Žiada ťa o povolenie', msg, now);
-      else if (type === 'idle_prompt' || /waiting for your input/i.test(msg)) { if (s.act !== 'idle') setAct(s, 'idle', 'waiting', '💤', 'Spí a čaká na teba', '', now); }
-      else setAct(s, 'asking', 'notify', '🔔', 'Volá ťa', msg, now);
+      if (type === 'permission_prompt' || /permission/i.test(msg)) setAct(s, 'asking', 'permission', '🔔', 'Asking for your permission', msg, now);
+      else if (type === 'idle_prompt' || /waiting for your input/i.test(msg)) { if (s.act !== 'idle') setAct(s, 'idle', 'waiting', '💤', 'Sleeping, waiting for you', '', now); }
+      else setAct(s, 'asking', 'notify', '🔔', 'Calling you', msg, now);
       break;
     }
     case 'Stop':
       s.subagents = 0; s.helper = '';
-      s.kids = s.kids.filter((k) => now - (k.lastAt || k.bornAt) < 15000); // na pozadí môžu ešte bežať
-      setAct(s, 'idle', 'done', '💤', 'Hotovo – ide spať', '', now);
+      s.kids = s.kids.filter((k) => now - (k.lastAt || k.bornAt) < 15000); // background subagents may still be running
+      setAct(s, 'idle', 'done', '💤', 'Done – going to sleep', '', now);
       break;
     case 'SubagentStop': {
       const i = ev.agent_id ? s.kids.findIndex((k) => k.id === ev.agent_id) : -1;
@@ -221,17 +221,17 @@ function handle(ev) {
       break;
     }
     case 'PreCompact':
-      setAct(s, 'compact', ev.trigger || '', '🧹', 'Upratuje si pamäť (kompaktovanie)', '', now);
+      setAct(s, 'compact', ev.trigger || '', '🧹', 'Tidying up memory (compacting)', '', now);
       break;
     case 'SessionEnd':
-      if (ev.reason === 'clear') break; // ten istý terminál pokračuje novou session
+      if (ev.reason === 'clear') break; // the same terminal continues with a new session
       s.ending = true; s.endAt = now;
-      setAct(s, 'leave', '', '🌙', 'Odchádza domov', '', now);
+      setAct(s, 'leave', '', '🌙', 'Heading home', '', now);
       break;
   }
 }
 
-// Verzia klienta: keď sa zmenia súbory v public/, otvorené okná sa samy obnovia.
+// Client build id: when files in public/ change, open windows reload themselves.
 function buildId() {
   try { return fs.readdirSync(PUB).map((f) => fs.statSync(path.join(PUB, f)).mtimeMs).join('-'); } catch { return ''; }
 }
@@ -248,7 +248,7 @@ function broadcast() {
   }, 60);
 }
 
-// Upratovanie: ukončené terminály, mŕtve procesy, dlho tiché session bez PID.
+// Cleanup: closed terminals, dead processes, long-silent sessions without a PID.
 setInterval(() => {
   const now = Date.now();
   let changed = false;
@@ -259,7 +259,7 @@ setInterval(() => {
     if (!s.ending && s.pid) {
       try { process.kill(s.pid, 0); } catch (err) {
         if (err.code === 'ESRCH') {
-          s.ending = true; s.endAt = now; setAct(s, 'leave', '', '🌙', 'Odchádza domov', '', now); changed = true;
+          s.ending = true; s.endAt = now; setAct(s, 'leave', '', '🌙', 'Heading home', '', now); changed = true;
         }
       }
     }
@@ -268,7 +268,7 @@ setInterval(() => {
   }
   if (changed) broadcast();
   for (const res of clients) res.write(': ping\n\n');
-  // Server sa sám vypne, keď hodinu nikto nepracuje ani sa nepozerá.
+  // The server exits on its own after an hour with no agents and no viewers.
   if (!sessions.size && !clients.size && now - lastActivity > 3600e3) process.exit(0);
 }, 4000);
 
@@ -314,7 +314,7 @@ const server = http.createServer((req, res) => {
   });
 });
 server.on('error', (err) => {
-  if (err.code === 'EADDRINUSE') process.exit(0); // už beží iná inštancia
+  if (err.code === 'EADDRINUSE') process.exit(0); // another instance is already running
   throw err;
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`Agentovo beží na http://127.0.0.1:${PORT}`));
+server.listen(PORT, '127.0.0.1', () => console.log(`Agentovo running at http://127.0.0.1:${PORT}`));

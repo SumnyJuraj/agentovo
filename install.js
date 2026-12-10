@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Zaregistruje Agentovo hooky v ~/.claude/settings.json (so zálohou).
-//   node install.js            – inštalácia (opakované spustenie nič nezdvojí)
-//   node install.js --uninstall – odstráni iba hooky Agentova
+// Registers the Agentovo hooks in ~/.claude/settings.json (with a backup).
+//   node install.js             – install (running it again never duplicates anything)
+//   node install.js --uninstall – removes only Agentovo's hooks
 'use strict';
 const fs = require('fs');
 const os = require('os');
@@ -9,8 +9,8 @@ const path = require('path');
 
 const SETTINGS = path.join(os.homedir(), '.claude', 'settings.json');
 const HOOK = path.join(__dirname, 'hook.js');
-const NODE = fs.realpathSync(process.execPath); // fnm/nvm dávajú dočasné cesty – berieme skutočnú
-const CMD = `"${NODE}" "${HOOK}" agentovo`; // posledné slovo je značka, podľa ktorej hooky spoznáme
+const NODE = fs.realpathSync(process.execPath); // fnm/nvm hand out temporary paths – use the real one
+const CMD = `"${NODE}" "${HOOK}" agentovo`; // the last word is the marker we recognise our hooks by
 const EVENTS = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop', 'SubagentStop', 'PreCompact'];
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
 
@@ -22,7 +22,7 @@ fs.writeFileSync(backup, raw);
 
 const isOurs = (h) => typeof h.command === 'string' && (/hook\.js" agentovo$/.test(h.command) || h.command.includes(HOOK));
 settings.hooks = settings.hooks || {};
-// najprv odstránime staré záznamy Agentova (aby sa nezdvojovali a aktualizovala sa cesta k node)
+// first drop old Agentovo entries (no duplicates, and the node path gets refreshed)
 for (const ev of Object.keys(settings.hooks)) {
   settings.hooks[ev] = settings.hooks[ev]
     .map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isOurs(h)) }))
@@ -39,7 +39,7 @@ if (!uninstall) {
 if (!Object.keys(settings.hooks).length) delete settings.hooks;
 fs.writeFileSync(SETTINGS, JSON.stringify(settings, null, 2) + '\n');
 
-console.log(uninstall ? '🌙 Agentovo hooky odstránené.' : '🏡 Agentovo hooky nainštalované.');
+console.log(uninstall ? '🌙 Agentovo hooks removed.' : '🏡 Agentovo hooks installed.');
 console.log('   nastavenia: ' + SETTINGS);
-console.log('   záloha:     ' + backup);
-if (!uninstall) console.log('   Pri ďalšom spustení `claude` sa dedinka otvorí sama: http://127.0.0.1:47321/');
+console.log('   backup:     ' + backup);
+if (!uninstall) console.log('   The village opens by itself the next time you run `claude`: http://127.0.0.1:47321/');

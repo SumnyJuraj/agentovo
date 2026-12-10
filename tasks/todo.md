@@ -1,34 +1,38 @@
-# Agentovo – rozprávková dedinka agentov
+# Agentovo – a fairy-tale village of your agents
 
-## Plán
-- [x] Zistiť, ako sledovať agentov → Claude Code hooks (SessionStart, UserPromptSubmit, Pre/PostToolUse, Notification, Stop, SubagentStop, PreCompact, SessionEnd)
-- [x] Kľúč kancelárie = PID procesu `claude` (1 terminál = 1 kancelária, prežije aj `/clear`)
-- [x] `server.js` – Node bez závislostí: prijíma udalosti, drží stav, posiela SSE, servíruje `public/`
-- [x] `hook.js` – rýchly hook (nikdy neblokuje, nič nevypisuje), pri SessionStart spustí server a otvorí prehliadač
-- [x] `public/` – izometrický 2.5D rozprávkový svet na Canvase (lietajúce ostrovy, každý = kancelária)
-- [x] `install.js` – zlúči hooky do `~/.claude/settings.json` (so zálohou), `--uninstall`
-- [x] Overenie: simulované hook udalosti + screenshot z headless Firefoxu
+## Plan
+- [x] Find out how to observe agents → Claude Code hooks (SessionStart, UserPromptSubmit, Pre/PostToolUse, Notification, Stop, SubagentStop, PreCompact, SessionEnd)
+- [x] Office key = PID of the `claude` process (1 terminal = 1 office, survives `/clear`)
+- [x] `server.js` – zero-dependency Node: receives events, keeps state, streams SSE, serves `public/`
+- [x] `hook.js` – fast hook (never blocks, never prints); on SessionStart it starts the server and opens the browser
+- [x] `public/` – isometric 2.5D fairy-tale world on Canvas (floating islands, each one an office)
+- [x] `install.js` – merges hooks into `~/.claude/settings.json` (with a backup), `--uninstall`
+- [x] Character = the literal pixel Clawd from the Claude Code terminal, tiered by model
+- [x] Reasoning effort: sign badge, 5-bar gauge, card chip
+- [x] Little Claudes per subagent, retro terminal for Bash, sleeping in bed with lights off, more activities
+- [x] Whole project in English
 
-## Aktivity → vizualizácia
-| Nástroj / udalosť | Činnosť | Miesto |
+## Activities → visuals
+| Tool / event | Activity | Where |
 |---|---|---|
-| Edit / Write / NotebookEdit | programuje | stôl s počítačom |
-| Read / LSP | číta | knižnica, kniha v rukách |
-| Grep / Glob / ToolSearch | hľadá | knižnica s lupou |
-| WebSearch / WebFetch / curl | research | ďalekohľad + okuliare |
-| Bash (test/git/install/build/run) | dielňa | parný stroj, banky, bedne |
-| TodoWrite / Task* / PlanMode | plánuje | tabuľa so skutočnými úlohami |
-| mcp__* / Skill | kúzli | magický portál |
-| Task / Agent | posiela pomocníkov | runový kruh, víly = subagenti |
-| AskUserQuestion / Notification | čaká na teba | máva, zvonček, karta svieti |
-| UserPromptSubmit | dostal úlohu | holubica prinesie list, premýšľa |
-| Stop | oddychuje | kreslo s čajom, po čase zaspí |
-| PreCompact | upratuje pamäť | zametá metlou |
-| SessionStart / End | príchod / odchod | obláčik, zhasne |
+| Edit / Write / NotebookEdit | coding (docs for .md) | desk with computer |
+| Read / LSP | reading | bookshelf, book in hand |
+| Read of image / PDF | viewing | easel |
+| Grep / Glob / ToolSearch | searching | bookshelf with magnifier |
+| WebSearch / WebFetch / curl | research | telescope / globe |
+| Bash (test/git/push/install/build/deploy/db/lint/script/watch) | terminal | retro terminal showing the real command and output |
+| TodoWrite / Task* / PlanMode | planning | chalkboard with the real tasks |
+| mcp__* / Skill / SendMessage | magic | portal / dove |
+| Task / Agent | subagents | a little Claude per subagent, doing its own activity |
+| AskUserQuestion / Notification | waiting for you | waving, bell, glowing card |
+| UserPromptSubmit | got a task | a dove brings a letter |
+| Stop | sleeping | celebration, then bed with lights off |
+| PreCompact | tidying memory | sweeping |
+| SessionStart / End | arrival / leaving | island appears / fades |
 
 ## Review (2026-12-10)
-- Syntax + 300 snímkov v Node s prísnou maketou canvasu (kontrola záporných polomerov a NaN farieb) pre hodiny 3, 9, 13, 19, 21 – bez chýb.
-- Headless Firefox screenshoty: noc, deň, západ; 1, 4 a 6 ostrovov; skutočné udalosti cez server (programovanie, research, povolenie, subagenti, MCP, tabuľa s úlohami).
-- End-to-end: `claude -p` → hooky zachytili SessionStart → prompt → Read → Stop → SessionEnd. Hook trvá ~50 ms, pri štarte servera ~170 ms, nič nevypisuje, kód 0.
-- Inštalátor: zlúčenie s existujúcimi hookmi, idempotentný, `--uninstall` vráti presne pôvodný JSON.
-- Opravená chyba: `h >> 3` na uint32 hashi dával záporný index → `>>>`.
+- Syntax check plus 300 frames in Node with a strict canvas mock (checks negative radii and NaN colours) for hours 3, 9, 13, 19, 21 and every demo activity: no errors.
+- Headless Firefox screenshots: night, day, sunset; 1, 4 and 6 islands; terminal, bed, little Claudes.
+- End to end: `claude -p` → hooks caught SessionStart → prompt → Read → Stop → SessionEnd. A hook takes ~50 ms (~170 ms when it starts the server), prints nothing, exits 0.
+- Installer: merges with existing hooks, idempotent, and `--uninstall` restores the original JSON exactly.
+- Simulated subagent events: each `agent_id` gets its own little Claude, and SubagentStop / PostToolUse(Agent) remove it.
