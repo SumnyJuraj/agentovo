@@ -27,12 +27,12 @@ Každý terminál, v ktorom beží `claude`, je jeden **lietajúci ostrov s kanc
 
 Model sa zisťuje z transcriptu session, takže zmenu cez `/model` uvidíš hneď pri ďalšom kroku. Na tabuľke nad ostrovom je odznak modelu.
 
-| Model                 | Vzhľad                                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------------- |
-| 🌱 **Haiku**          | menší Claude, klíček na hlave, ružové líčka, padajú z neho kvietky                              |
-| 🧡 **Sonnet**         | klasický Claude presne ako v termináli                                                          |
-| 🕶️ **Opus**           | väčší, pixelové slnečné okuliare, tmavý plášť, žeravá aura                                      |
-| 🔥 **Fable / Mythos** | najväčší, levituje, žiariace oči, zlatá svätožiara, plášť so zlatým lemom, kruh rún, sála iskry |
+| Model                 | Vzhľad                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| 🌱 **Haiku**          | menší Claude, klíček na hlave, ružové líčka, padajú z neho kvietky                           |
+| 🧡 **Sonnet**         | klasický Claude presne ako v termináli                                                       |
+| 🕶️ **Opus**           | väčší, pixelové slnečné okuliare, tmavý plášť, žeravá aura                                   |
+| 🔥 **Fable / Mythos** | najväčší, levituje, žiariace oči, ohnivá koruna, plášť so zlatým lemom, kruh rún, sála iskry |
 
 Postavička je voxelová (pixely s hĺbkou), pri chôdzi strieda nožičky a ručičkami robí to, čo práve treba: píše, máva, drží lupu, kladivo či čaj.
 
