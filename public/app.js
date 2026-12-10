@@ -298,6 +298,7 @@ const ACT_INFO = {
   thinking: ['💭', 'Thinking', 'between steps and after your message (a dove brings the letter)'],
   sleep: ['💤', 'Sleeping', 'Stop – a quick celebration 🎉, then into bed and the lights go out'],
   bug: ['🐛', 'Bug', 'when a tool fails, a bug crawls around its feet'],
+  details: ['🫙', 'Room details', 'the jar on the bookshelf = context window used (empties on compaction) · papers on the desk = uncommitted changes (a commit ties them up, a push flies them away) · trophies on the shelf = project milestones · the room gets cosier the longer you work on a project · hover the timeline to see what happened, click it to replay'],
   world: ['🌦️', 'The world', 'island theme by project · real seasons and weather · the cat and the plant live their own lives · bridges link islands of one project'],
   compact: ['🧹', 'Tidying memory', 'PreCompact – context compaction'],
   arrive: ['👋', 'Arrival', 'SessionStart – a new island, Claude waits in the armchair with a book'],
@@ -745,6 +746,11 @@ function floorBase(r) {
   // contact shadows under furniture (soft: three growing layers)
   ctx.fillStyle = 'rgba(70,35,40,.07)';
   for (const [x, y, w, d] of FOOTPRINTS) for (let k = 0; k < 3; k++) { const g = 0.06 + k * 0.09; ctx.fillRect(x - g + 0.12, y - g + 0.12, w + 2 * g, d + 2 * g); }
+  if (livedLevel(r) >= 4) { // a striped runner by the door – the room is well lived-in
+    ctx.fillStyle = T('#c9705f'); rrect(6.0, 10.45, 2.1, 1.05, 0.2); ctx.fill();
+    ctx.fillStyle = T('#f3d9a8'); for (let k = 0; k < 4; k++) ctx.fillRect(6.25 + k * 0.48, 10.5, 0.16, 0.95);
+    ctx.strokeStyle = T('#8c4a3e'); ctx.lineWidth = 0.05; rrect(6.0, 10.45, 2.1, 1.05, 0.2); ctx.stroke();
+  }
   // sun / moon beam through the window, sliding with the real time of day
   const day = 1 - NIGHT, sun = clamp((HOUR - 6) / 12, 0, 1), shift = (0.5 - sun) * 3.2, len = 2.2 + Math.abs(0.5 - sun) * 3.5;
   const beamA = day > 0.2 ? 0.2 * day : 0.11 * NIGHT, beamC = day > 0.2 ? '255,226,160' : '170,190,255';
@@ -849,6 +855,7 @@ function drawWalls(r, t, v) {
   ctx.fillStyle = T(mix('#9fd3ff', '#ffe2c4', 0.3)); ctx.fillRect(pu, 66, pw, 26);
   ctx.fillStyle = T('#7cc65a'); ctx.beginPath(); ctx.moveTo(pu, 66); ctx.quadraticCurveTo(pu + 10, 80, pu + 18, 70); ctx.quadraticCurveTo(pu + 26, 78, pu + pw, 68); ctx.lineTo(pu + pw, 66); ctx.fill();
   ctx.fillStyle = T('#ffcf5a'); ctx.beginPath(); ctx.arc(pu + 24, 85, 3, 0, TAU); ctx.fill();
+  wallTrophies(r); livedLeft(r);
   }
   if (FG()) {
   // clock with the real time
@@ -905,6 +912,7 @@ function drawWalls(r, t, v) {
   }
   if (BG()) {
 
+  livedRight(r);
   // chalkboard with tasks
   const bu = 84, bw = 46, bz = 34, bh = 50;
   ctx.fillStyle = T('#9c6b45'); ctx.fillRect(bu - 3, bz - 3, bw + 6, bh + 6);
@@ -1028,6 +1036,8 @@ function furniture(r, t, v) {
     if (active === 'coding' && v.sub === 'docs') {
       const off = (t * 6) % 4.5;
       for (let i = 0; i < 9; i++) { const w = i % 4 === 3 ? 10 : 22 - (i * 7) % 6; ctx.fillStyle = 'rgba(230,230,240,.85)'; ctx.fillRect(4, 77 - i * 4.5 + off - 4.5, w, 1.4); }
+    } else if (active === 'coding' && r.data.diff && r.data.diff.file) {
+      drawDiff(r, r.data.diff);
     } else if (active === 'coding') {
       const off = (t * 14) % 4.5;
       for (let i = 0; i < 9; i++) {
@@ -1456,6 +1466,147 @@ function drawFlyer(f, now, t) {
   return true;
 }
 
+// ───────────────────────── room details: context jar, paper pile, diff, trophies, lived-in ─────────────────────────
+function decals(r) {
+  const out = [[6.0, (t, now) => drawPile(r, t, now)]];
+  if (r.ctxF != null) out.push([2.1, (t, now) => drawJar(r, t, now)]);
+  return out;
+}
+// A glass jar on the bookshelf, filled as far as the context window is used; empties when the context is compacted
+function drawJar(r, t, now) {
+  let f = r.ctxF;
+  if (r.drain) { const k = (now - r.drain.t0) / 1700; if (k >= 1) r.drain = null; else f = lerp(r.drain.from, f, ease(k)); }
+  const [x, y] = P(0.45, 2.45, 100), w = 11, h = 17, top = y - h;
+  ctx.fillStyle = 'rgba(220,240,255,.35)'; rrect(x - w / 2, top, w, h, 3); ctx.fill();
+  const lh = (h - 3) * f, col = f < 0.5 ? '#6fdc9a' : f < 0.8 ? '#ffc44d' : '#ff6b6b';
+  if (lh > 0.3) {
+    ctx.save(); rrect(x - w / 2 + 1, top + 1, w - 2, h - 2, 2.4); ctx.clip();
+    const ly = y - 1 - lh, wv = Math.sin(t * 3) * (r.drain ? 2 : 0.6);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x - w / 2, ly + wv); ctx.quadraticCurveTo(x, ly - wv * 2, x + w / 2, ly - wv); ctx.lineTo(x + w / 2, y); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    for (let k = 0; k < 3; k++) { const p = (t * 0.6 + k / 3) % 1; ctx.beginPath(); ctx.arc(x - 2 + k * 2, y - 2 - p * lh, 0.6, 0, TAU); ctx.fill(); }
+    ctx.restore();
+  }
+  ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 0.8; rrect(x - w / 2, top, w, h, 3); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(x - w / 2 + 1.5, top + 3, 1.2, h - 7);
+  ctx.fillStyle = T('#b07c50'); rrect(x - 3.5, top - 3, 7, 3.5, 1); ctx.fill();
+  ctx.fillStyle = '#fff8e6'; ctx.fillRect(x - 4.5, y - 9.5, 9, 4.8);
+  ctx.fillStyle = '#5a3a2a'; ctx.font = '600 3.6px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(Math.round(f * 100) + '%', x, y - 5.9);
+  if (f > 0.85 || r.drain) { ctx.globalCompositeOperation = 'lighter'; glow(x, y - h / 2, 16, r.drain ? '#b8f0ff' : '#ff6b6b', 0.25 + 0.2 * Math.sin(t * 5)); ctx.globalCompositeOperation = 'source-over'; }
+}
+// Uncommitted changes = a pile of papers on the desk; a commit ties them into a bundle, a push flies it away
+function drawPile(r, t, now) {
+  const n = Math.min(14, r.data.dirty || 0); r.pileN = n;
+  const sheet = (x, y, c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x - 5.5, y); ctx.lineTo(x + 0.5, y - 3); ctx.lineTo(x + 6, y); ctx.lineTo(x, y + 3); ctx.closePath(); ctx.fill(); ctx.strokeStyle = 'rgba(120,90,70,.35)'; ctx.lineWidth = 0.4; ctx.stroke(); };
+  const [x, y] = P(0.95, 4.35, 39);
+  for (let i = 0; i < n; i++) sheet(x + Math.sin(i * 2.7) * 1.4, y - i * 1.05 + Math.cos(i * 1.9) * 0.4, i % 3 === 2 ? '#f1e6d0' : '#fffaf0');
+  if (n) {
+    const ty = y - (n - 1) * 1.05;
+    ctx.strokeStyle = 'rgba(90,80,120,.55)'; ctx.lineWidth = 0.5;
+    for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(x - 3 + k * 1.2, ty - 0.6 + k * 0.9); ctx.lineTo(x + 0.6 + k * 1.2 - (k === 2 ? 1.5 : 0), ty - 2.4 + k * 0.9); ctx.stroke(); }
+    if ((r.data.dirty || 0) > 14) { ctx.fillStyle = '#e0435a'; ctx.font = '700 4px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('+' + (r.data.dirty - 14), x + 7, ty - 3); }
+  }
+  const b = r.bundle;
+  if (!b) return;
+  const k = (now - b.t0) / 1000, up = b.gone ? Math.max(0, (now - b.gone) / 900) : 0;
+  if (up > 1 || k > 120) { r.bundle = null; return; }
+  const [bx, by0] = P(1.2, 4.25, 39), sq = ease(clamp(k / 0.8, 0, 1)), hh = lerp(b.n * 1.05, 4.5, sq), by = by0 - up * 46;
+  ctx.save(); ctx.globalAlpha *= 1 - up;
+  ctx.fillStyle = '#e9dcc0'; ctx.fillRect(bx - 5, by - hh, 10, hh);                       // the side of the stack
+  sheet(bx, by - hh, '#fffaf0');
+  if (sq > 0.6) {                                                                          // twine and a wax seal
+    ctx.strokeStyle = '#a0703c'; ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.moveTo(bx - 3, by - hh - 1.5); ctx.lineTo(bx + 3, by - hh + 1.5); ctx.moveTo(bx + 3.2, by - hh - 1.4); ctx.lineTo(bx - 2.8, by - hh + 1.6); ctx.moveTo(bx, by - hh); ctx.lineTo(bx, by); ctx.stroke();
+    ctx.fillStyle = '#d23a4e'; ctx.beginPath(); ctx.arc(bx, by - hh, 1.3, 0, TAU); ctx.fill();
+  }
+  ctx.restore();
+}
+// The monitor while editing: a file tab and the real size of the edit (+added −removed lines)
+function drawDiff(r, df) {
+  const el = (performance.now() - r.recvAt) / 1000, F = '500 2.9px JetBrains Mono, monospace';
+  ctx.fillStyle = '#26304f'; ctx.fillRect(2, 75.5, 28, 4.5);
+  ctx.fillStyle = '#18203a'; ctx.fillRect(2.8, 75.8, Math.min(22, 4 + df.file.length * 1.75), 4.2);
+  ptext(df.file.slice(0, 12), 3.8, 76.8, F, '#cfe0ff');
+  const rows = [];
+  for (let i = 0; i < Math.min(df.del, 3); i++) rows.push(0);
+  for (let i = 0; i < Math.min(df.add, 5 - rows.length + 2); i++) rows.push(1);
+  const n = Math.min(rows.length, 1 + Math.floor(el * 5));
+  for (let i = 0; i < n; i++) {
+    const y = 70.5 - i * 3.6, add = rows[i], [w, ind] = r.codeW[(i * 3 + (r.seq | 0)) % r.codeW.length];
+    ctx.fillStyle = add ? 'rgba(70,200,120,.25)' : 'rgba(240,90,100,.25)'; ctx.fillRect(2, y - 0.9, 28, 3.2);
+    ptext(add ? '+' : '−', 2.6, y - 0.1, F, add ? '#5be08a' : '#ff6b7a');
+    ctx.fillStyle = add ? 'rgba(160,255,190,.85)' : 'rgba(255,170,175,.8)'; ctx.fillRect(5.5 + ind, y + 0.1, Math.min(w, 22 - ind), 1.4);
+  }
+  ptext('+' + df.add, 3.5, 50.5, '700 3.3px JetBrains Mono, monospace', '#5be08a');
+  ptext('−' + df.del, 14, 50.5, '700 3.3px JetBrains Mono, monospace', '#ff6b7a');
+}
+// Project milestones, kept across sessions by the server
+const TROPHIES = [
+  ['deploys', 1, '🚀', 'First deploy'], ['pushes', 1, '🛫', 'First push'], ['commits', 20, '📦', '20 commits'], ['tests', 25, '🧪', '25 test runs'],
+  ['lines', 1000, '✍️', '1,000 lines written'], ['tasks', 50, '🏆', '50 finished tasks'], ['activeMs', 36e6, '⏳', '10 hours of work'],
+];
+const earned = (r) => { const p = r.data.proj || {}; return TROPHIES.filter(([k, n]) => (p[k] || 0) >= n); };
+const livedLevel = (r) => { const h = ((r.data.proj || {}).activeMs || 0) / 3.6e6; return [1, 4, 12, 30].filter((x) => h >= x).length; };
+function wallTrophies(r) {                                             // a shelf above the retro terminal (left wall)
+  const list = earned(r);
+  if (!list.length) return;
+  const u0 = 12, w = list.length * 9 + 6;
+  ctx.fillStyle = T('#8a5a35'); ctx.fillRect(u0, 89, w, 3);
+  ctx.fillStyle = T('#6d4b37'); ctx.fillRect(u0 + 3, 84, 1.5, 5); ctx.fillRect(u0 + w - 4.5, 84, 1.5, 5);
+  list.forEach(([, , ic], i) => {
+    const u = u0 + 7.5 + i * 9;
+    ctx.fillStyle = T('#c8962e'); ctx.fillRect(u - 2.4, 92, 4.8, 1.3); ctx.fillRect(u - 0.6, 93.2, 1.2, 2.2);
+    ctx.fillStyle = T('#f0c040'); ctx.beginPath(); ctx.moveTo(u - 3, 100); ctx.lineTo(u + 3, 100); ctx.quadraticCurveTo(u + 3, 95.4, u, 95.4); ctx.quadraticCurveTo(u - 3, 95.4, u - 3, 100); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(u - 2, 97, 0.9, 2.5);
+    ptext(ic, u, 101.5, '5.5px "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", sans-serif', '#000', 'center');
+  });
+}
+function livedLeft(r) {                                                // ≥ 4 h: bunting along the top of the left wall
+  if (livedLevel(r) < 2) return;
+  const cols = ['#ff8fab', '#ffd36b', '#8fd3ff', '#9be29b', '#c3a6ff'];
+  ctx.strokeStyle = T('#7a5240'); ctx.lineWidth = 0.6; ctx.beginPath();
+  for (let u = 0; u <= N * 16; u += 4) ctx.lineTo(u, 113 - Math.sin((u % 64) / 64 * Math.PI) * 4); ctx.stroke();
+  for (let u = 6, i = 0; u < N * 16 - 4; u += 9, i++) { const z = 113 - Math.sin((u % 64) / 64 * Math.PI) * 4; ctx.fillStyle = T(cols[i % cols.length]); ctx.beginPath(); ctx.moveTo(u - 3, z); ctx.lineTo(u + 3, z); ctx.lineTo(u, z - 6); ctx.fill(); }
+}
+function livedRight(r) {                                               // ≥ 1 h: a framed photo; ≥ 12 h: fairy lights
+  const L = livedLevel(r);
+  if (L >= 1) {
+    const u = 167, z = 64;
+    ctx.fillStyle = T('#a0703c'); ctx.fillRect(u - 1.5, z - 1.5, 21, 27);
+    ctx.fillStyle = T('#fff3e0'); ctx.fillRect(u, z, 18, 24);
+    ctx.fillStyle = T('#bfe3ff'); ctx.fillRect(u + 2, z + 8, 14, 14);
+    ctx.fillStyle = T('#8fd16b'); ctx.fillRect(u + 2, z + 8, 14, 4);
+    ctx.fillStyle = T('#d97757'); ctx.fillRect(u + 5, z + 11, 8, 5); ctx.fillRect(u + 4, z + 13, 10, 2); // a tiny Clawd in the photo
+    ctx.fillStyle = '#1a0f24'; ctx.fillRect(u + 6.5, z + 14, 1, 1.2); ctx.fillRect(u + 10.5, z + 14, 1, 1.2);
+    ctx.fillStyle = T('#d97757'); ctx.fillRect(u + 6, z + 10, 1, 1); ctx.fillRect(u + 8, z + 10, 1, 1); ctx.fillRect(u + 10, z + 10, 1, 1); ctx.fillRect(u + 12, z + 10, 1, 1);
+  }
+  if (L >= 3) {
+    const cols = ['#ffd36b', '#ff8fab', '#8fd3ff', '#9be29b'];
+    ctx.strokeStyle = 'rgba(60,50,70,.6)'; ctx.lineWidth = 0.5; ctx.beginPath();
+    for (let u = 0; u <= N * 16; u += 4) ctx.lineTo(u, 112 - Math.sin((u % 48) / 48 * Math.PI) * 3); ctx.stroke();
+    for (let u = 5, i = 0; u < N * 16; u += 8, i++) {
+      const z = 111 - Math.sin((u % 48) / 48 * Math.PI) * 3;
+      if (NIGHT > 0.3) { ctx.globalCompositeOperation = 'lighter'; glow(u, z, 6, cols[i % 4], 0.5 * NIGHT); ctx.globalCompositeOperation = 'source-over'; }
+      ctx.fillStyle = cols[i % 4]; ctx.beginPath(); ctx.arc(u, z, 1.3, 0, TAU); ctx.fill();
+    }
+  }
+}
+// /model switch: Claude glows, spins in a ring of stars and grows into its new look
+function drawMorph(r, now, mx, my, head, cs) {
+  const k = (now - r.morph.t0) / 1800;
+  if (k >= 1) { r.morph = null; return; }
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  glow(mx, my, 80, '#fff6d0', 0.85 * Math.sin(Math.PI * clamp(k * 1.6, 0, 1)));
+  for (let i = 0; i < 10; i++) { const a = i * TAU / 10 + k * 7, rr = 34 * (1 - k * 0.5); star4(mx + Math.cos(a) * rr, my + Math.sin(a) * rr * 0.5, 2.5 + 1.5 * Math.sin(k * 9 + i), '#ffe9a0', 1 - k); }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha *= clamp(1.6 - k * 1.6, 0, 1);
+  const ty = head[1] - 22 - k * 16;
+  ctx.font = '700 10px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(60,30,80,.75)';
+  ctx.strokeText('✨ ' + r.morph.to, mx, ty); ctx.fillStyle = '#fff'; ctx.fillText('✨ ' + r.morph.to, mx, ty);
+  ctx.restore();
+}
+
 // ───────────────────────── cached static layer of an island ─────────────────────────
 // The island, floor and walls hardly ever change, so they're drawn once into an offscreen canvas at the exact
 // device scale – only the part that's on screen, plus a margin – and blitted every frame. It's redrawn when the
@@ -1468,7 +1619,7 @@ function staticLayer(r, v, cached) {
   const [bx0, by0, bx1, by1] = ROOM_BOUNDS;
   const x0 = Math.max(bx0, -m.e / sc), y0 = Math.max(by0, -m.f / sc), x1 = Math.min(bx1, (cv.width - m.e) / sc), y1 = Math.min(by1, (cv.height - m.f) / sc);
   if (x1 <= x0 || y1 <= y0) return true;                              // off screen: nothing to draw
-  const key = [r.theme, SEASON, Math.round(NIGHT * 40), Math.round(HOUR * 10), r.dark < 0.9, JSON.stringify(v.todos.map((x) => [x.status, x.text])), v.act, v.sub, (r.data.kids || []).length, cached.map((it) => it[0]).join()].join('|');
+  const key = [r.theme, SEASON, Math.round(NIGHT * 40), Math.round(HOUR * 10), r.dark < 0.9, JSON.stringify(v.todos.map((x) => [x.status, x.text])), livedLevel(r), earned(r).length, v.act, v.sub, (r.data.kids || []).length, cached.map((it) => it[0]).join()].join('|');
   const settled = Math.abs(sc - (r.lastSc || 0)) < sc * 0.002; r.lastSc = sc;
   let c = r.bg;
   const covers = c && c.key === key && c.x0 <= x0 && c.y0 <= y0 && c.x1 >= x1 && c.y1 >= y1, ratio = c ? sc / c.sc : 0;
@@ -1515,11 +1666,14 @@ function drawRoom(r, t, dt, now) {
   for (const k of r.kids.values()) front = Math.min(front, k.x + k.y);
   for (const [d, , live] of items) if (live) front = Math.min(front, d);
   const cached = items.filter(([d, , live]) => !live && (d < front || d >= 30)); // 30 = the island's front edge, never overlapped
-  if (staticLayer(r, v, cached)) { PASS = 'fg'; items = items.filter((it) => !cached.includes(it)); } // the static part came from the cache
+  const fromCache = staticLayer(r, v, cached);
+  if (fromCache) { PASS = 'fg'; items = items.filter((it) => !cached.includes(it)); } // the static part came from the cache
   drawIsland(r, t);
   drawFloor(r, t, v);
   drawWalls(r, t, v);
   PASS = 'all';
+  // live things sitting on furniture (context jar, paper pile): drawn right away if their furniture is cached, else with it
+  for (const [d, fn] of decals(r)) { if (fromCache && cached.some((it) => it[0] === d)) fn(t, now); else items.push([d + 0.001, () => fn(t, now), true]); }
 
   const [cx, cy] = inBed ? P(10.87, 7.95, 17) : P(r.x, r.y, r.sitZ);
   const waking = now < r.wakeUntil, oops = r.bug && now - r.bug.t0 < 1600;
@@ -1535,6 +1689,7 @@ function drawRoom(r, t, dt, now) {
   items.push([r.x + r.y + 0.05, () => {
     ctx.save(); ctx.translate(cx, cy);
     if (inBed) ctx.scale(CS * 0.95, CS * 0.8); else ctx.scale(cs, cs); // in bed: tucked under the duvet up to the eyes
+    if (r.morph) { const p = 1 + 0.2 * Math.sin(Math.PI * clamp((now - r.morph.t0) / 1200, 0, 1)); ctx.scale(p, p); }
     drawClaude(charObj); ctx.restore();
   }]);
 
@@ -1586,6 +1741,7 @@ function drawRoom(r, t, dt, now) {
 
   // effects, bubble, dove, paper plane/rocket
   const head = inBed ? [cx + 14, cy - charTop(K) * CS * 0.8 - 2] : [cx, cy - (charTop(K) + (K.lvl >= 4 && !charObj.sit ? 7 : 0) + 4) * cs - (pose === 'cheer' ? 6 : 0)];
+  if (r.morph) drawMorph(r, now, cx, cy - 22 * cs, head, cs);
   emitters(r, t, dt, now, v, [cx, cy - 13 * cs], K, head);
   drawParticles(r, dt);
   r.flyers = r.flyers.filter((f) => drawFlyer(f, now, t));
@@ -1624,6 +1780,17 @@ function sync(now) {
     let r = rooms.get(s.key);
     if (!r) { r = createRoom(s); rooms.set(s.key, r); r.born = now; for (let k = 0; k < 18; k++) emit(r, { type: 'spark', x: P(r.x, r.y)[0] + (Math.random() - 0.5) * 30, y: P(r.x, r.y)[1] - 20 - Math.random() * 30, vx: (Math.random() - 0.5) * 40, vy: -Math.random() * 30, life: 1.2, size: 2.5, color: '#fff3a0' }); }
     r.data = s;
+    const ml = s.model && s.model.label;                               // /model switch → a little transformation
+    if (ml && r.modelLabel && ml !== r.modelLabel) r.morph = { t0: now, to: ml };
+    if (ml) r.modelLabel = ml;
+    if (params.has('morph') && !r.morphTried && now - r.born > 300) { r.morphTried = 1; r.morph = { t0: now, to: ml || 'Claude' }; } // ?morph – for screenshots
+    if (s.commitAt !== r.commitAt) { if (r.commitAt !== undefined && s.commitAt) r.bundle = { t0: now, n: Math.max(3, r.pileN || 3) }; r.commitAt = s.commitAt; }
+    if (s.pushAt !== r.pushAt) { if (r.pushAt !== undefined && s.pushAt && r.bundle) r.bundle.gone = now + 700; r.pushAt = s.pushAt; }
+    const cf = s.ctx && s.ctx.max ? clamp(s.ctx.used / s.ctx.max, 0, 1) : null;
+    if (cf != null && r.ctxF != null && cf < r.ctxF - 0.12) r.drain = { t0: now, from: r.ctxF }; // compacted: the jar empties
+    r.ctxF = cf;
+    if (r.replay && now < r.replay.until) r.data = { ...s, act: r.replay.act, sub: r.replay.sub, phase: 'pre', icon: '⏪', text: 'Replay · ' + fmtTime(r.replay.t), detail: r.replay.label };
+    else r.replay = null;
     if (s.err && s.err !== r.lastErr) { if (r.lastErr || r.seq >= 0) r.bug = { t0: now }; r.lastErr = s.err; }
     if (s.seq !== r.seq) {
       const prevAct = r.lastAct;
@@ -1686,7 +1853,10 @@ function demoTick(now) {
     const st = DEMO_STEPS[Math.floor(Math.random() * DEMO_STEPS.length)];
     [s.act, s.sub, s.icon, s.text, s.detail] = st;
     s.phase = 'pre'; s.seq++; s.lastAt = Date.now(); s.counts.tools++;
-    if (st[0] === 'coding') { s.counts.edits++; s.files++; }
+    if (st[0] === 'coding') { s.counts.edits++; s.files++; s.dirty = Math.min(20, (s.dirty || 0) + (Math.random() < 0.5 ? 1 : 0)); s.diff = { file: String(st[4]).split('/').pop(), add: 1 + Math.floor(Math.random() * 14), del: Math.floor(Math.random() * 6), at: Date.now() }; }
+    if (st[0] === 'bash' && st[1] === 'git') { s.commitAt = Date.now(); s.dirty = 0; }
+    if (st[0] === 'bash' && st[1] === 'push') s.pushAt = Date.now();
+    s.ctx.used += 8000 + Math.random() * 30000; if (s.ctx.used > 0.93 * s.ctx.max) s.ctx.used = 0.18 * s.ctx.max; // auto-compact
     if (st[0] === 'summon') { s.subagents = Math.min(4, s.subagents + 1 + Math.floor(Math.random() * 2)); }
     else if (Math.random() < 0.2 || st[0] === 'idle') { s.subagents = 0; }
     s.kids = Array.from({ length: s.subagents }, (_, i) => {
@@ -1718,6 +1888,11 @@ function startDemo() {
     const effort = params.get('effort') || ['max', 'high', 'medium', 'low'][i];
     return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projects/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Reading a file', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Searching the code', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, done: [5, 3, 1, 0][i], ...(() => { const [a, b] = fakePast(Date.now() - (i + 1) * 7.3e5); return { _segs: a, _errs: b }; })(), history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
   });
+  demoSessions.forEach((s, i) => Object.assign(s, {
+    ctx: { used: [0.62, 0.35, 0.88, 0.15][i] * 1e6, max: 1e6 }, dirty: [4, 9, 0, 13][i], commitAt: 0, pushAt: 0,
+    diff: { file: 'Cart.tsx', add: 12, del: 3, at: Date.now() },
+    proj: [{ activeMs: 42 * 3.6e6, deploys: 3, pushes: 12, commits: 40, tests: 80, lines: 5200, tasks: 120 }, { activeMs: 13 * 3.6e6, pushes: 4, commits: 9, tests: 30, lines: 1300, tasks: 30 }, { activeMs: 4.5 * 3.6e6, pushes: 1, commits: 2, lines: 400, tasks: 6 }, { activeMs: 0.3 * 3.6e6, tasks: 1 }][i],
+  }));
 }
 
 // ───────────────────────── layout and cards ─────────────────────────
@@ -1749,9 +1924,9 @@ const TL_NAME = { coding: 'coding', reading: 'reading', viewing: 'images', searc
 // Same as the server's squeeze(): squeeze the ACTIVE time (sleep / waiting for the first task / leaving are cut out) into B slots.
 function squeeze(segs, errs, now, B) {
   const runs = []; let total = 0;
-  segs.forEach(([a, act], i) => {
+  segs.forEach(([a, act, label, sub], i) => {
     const b = i + 1 < segs.length ? segs[i + 1][0] : now;
-    if (b > a && act !== 'idle' && act !== 'arrive' && act !== 'leave') { runs.push([a, b, act, total]); total += b - a; }
+    if (b > a && act !== 'idle' && act !== 'arrive' && act !== 'leave') { runs.push([a, b, act, total, label || '', sub || '']); total += b - a; }
   });
   const from = segs.length ? segs[0][0] : now;
   if (!total) return { from, span: 0, slots: [], shares: [], errs: [] };
@@ -1764,8 +1939,16 @@ function squeeze(segs, errs, now, B) {
     }
   }
   const pick = (o) => Object.keys(o).sort((x, y) => o[y] - o[x])[0] || '';
+  // what was going on in the middle of each slot: [label, act, sub, clock time] – for the hover tip and replay
+  const lab = []; let ri = 0;
+  for (let k = 0; k < B; k++) {
+    const mid = (k + 0.5) * w;
+    while (ri < runs.length - 1 && runs[ri][3] + runs[ri][1] - runs[ri][0] <= mid) ri++;
+    const [a, , act, off, label, sub] = runs[ri];
+    lab.push([label, act, sub, Math.round(a + (mid - off))]);
+  }
   const at = (t) => { for (const [a, b, , off] of runs) if (t >= a && t <= b) return off + (t - a); const prev = runs.filter((r) => r[1] <= t).pop(); return prev ? prev[3] + prev[1] - prev[0] : 0; };
-  return { from, span: total, slots: slots.map(pick), shares: Object.entries(sum).map(([a, ms]) => [a, Math.round((ms / total) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor(at(t) / w))) };
+  return { from, span: total, slots: slots.map(pick), lab, shares: Object.entries(sum).map(([a, ms]) => [a, Math.round((ms / total) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor(at(t) / w))) };
 }
 const tlSummary = (segs, errs, startedAt, now) => squeeze(segs, errs, now, 96);
 function timelineHtml(tl, full) {
@@ -1793,6 +1976,13 @@ function offOf(key, mode, peek) {
 }
 
 const cardsEl = document.getElementById('cards');
+const tlTip = document.getElementById('tl-tip');
+function tlAt(r, bar, e) {                                             // the timeline slot under the pointer
+  const tl = r.data.tl; if (!tl || !tl.slots || !tl.slots.length) return null;
+  const b = bar.getBoundingClientRect(), n = tl.slots.length, k = clamp(Math.floor((e.clientX - b.left) / b.width * n), 0, n - 1);
+  const lab = tl.lab && tl.lab[k];
+  return lab ? lab : [TL_NAME[tl.slots[k]] || '', tl.slots[k], '', tl.from];
+}
 const cardEls = new Map();
 const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmtDur = (ms) => { const m = Math.floor(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
@@ -1809,12 +1999,20 @@ function updateCards(lay, now) {
       el.sign.className = 'sign'; el.card.className = 'card';
       el.card.onpointerdown = (e) => {
         if (e.button) return;
+        const bar = e.target.closest('.tl-bar');
+        if (bar) { const lab = tlAt(r, bar, e); if (lab) r.replay = { act: lab[1], sub: lab[2], label: lab[0] || TL_NAME[lab[1]] || lab[1], t: lab[3], until: lastT + 6000 }; return; }
         if (e.target.closest('.reset')) { delete cardOff[r.key]; saveCardOff(); return; }
         const mode = cardMode(r.key), o = offOf(r.key, mode);
         drag = { key: r.key, mode, sx: e.clientX, sy: e.clientY, ox: o.x, oy: o.y, moved: false };
         el.card.setPointerCapture(e.pointerId);
       };
       el.card.onpointermove = (e) => {
+        const bar = !drag && e.target.closest('.tl-bar');
+        const lab = bar && tlAt(r, bar, e);
+        if (lab) {
+          tlTip.textContent = `${fmtTime(lab[3])}  ${TL_ICON[lab[1]] || ''} ${lab[0] || TL_NAME[lab[1]] || lab[1]}  ·  click to replay`;
+          const b = bar.getBoundingClientRect(); tlTip.style.transform = `translate(${e.clientX}px, ${b.top - 6}px) translate(-50%, -100%)`; tlTip.style.opacity = 1;
+        } else tlTip.style.opacity = 0;
         if (!drag || drag.key !== r.key) return;
         const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
         if (!drag.moved && Math.hypot(dx, dy) < 5) return;
@@ -1827,6 +2025,7 @@ function updateCards(lay, now) {
         if (drag.moved) saveCardOff(); else toggleFocus(r.key);       // a plain click still zooms in / out
         drag = null;
       };
+      el.card.onpointerleave = () => { tlTip.style.opacity = 0; };
       cardsEl.append(el.sign, el.card); cardEls.set(r.key, el);
     }
     const d = r.data, bob = Math.sin(performance.now() / 1000 * 0.6 + r.phase) * 4 * s;
@@ -1856,7 +2055,8 @@ function updateCards(lay, now) {
     const done = (d.todos || []).filter((x) => x.status === 'completed').length;
     const meta = [
       d.model ? `${['', '🌱', '🧡', '🕶️', '🔥'][tierOf(d.model).lvl]} ${d.model.label}` : '', d.effort ? `🧠 reasoning: ${d.effort}` : '', `⏱ ${fmtDur(Date.now() - d.startedAt)}`, `🔧 ${d.counts.tools} tools`, d.files ? `📄 ${d.files} files` : '',
-      d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '', r.kids.size ? `🐣 ${r.kids.size} ${r.kids.size === 1 ? 'little Claude' : 'little Claudes'}` : '',
+      d.todos && d.todos.length ? `📋 ${done}/${d.todos.length}` : '',
+      d.ctx && d.ctx.max ? `🫙 context ${Math.round(d.ctx.used / d.ctx.max * 100)}%` : '', d.dirty ? `📄 ${d.dirty} uncommitted` : '', r.kids.size ? `🐣 ${r.kids.size} ${r.kids.size === 1 ? 'little Claude' : 'little Claudes'}` : '',
     ].filter(Boolean);
     const showLog = s > 0.62 || (L.dock || 0) > 0.5;
     const html = `<button class="reset" title="Put the card back">↺</button><div class="act"><span class="ic">${esc(icon)}</span><span>${esc(text)}</span></div>`
@@ -1864,12 +2064,14 @@ function updateCards(lay, now) {
       + ((d.kids || []).length ? `<div class="helper">🐣 ${esc(d.kids.slice(0, 2).map((k) => `${k.icon} ${k.text}${k.detail ? ': ' + k.detail : ''}`).join(' · '))}</div>` : '')
       + `<div class="meta">${meta.map((m) => `<b>${esc(m)}</b>`).join('')}</div>`
       + timelineHtml(d.tl, (L.dock || 0) > 0.5)
+      + ((L.dock || 0) > 0.5 && earned(r).length ? `<div class="trophies">${earned(r).map(([, , ic, name]) => `<span title="${esc(name)}">${ic}</span>`).join('')}<small>project trophies</small></div>` : '')
       + (showLog ? `<ul class="log">${d.history.slice(1, 4).map((h) => `<li><time>${fmtTime(h.t)}</time>${esc(h.icon)} ${esc(h.text)}</li>`).join('')}</ul>` : '');
     const K = tierOf(d.model);
     const signHtml = `<span><i style="background:${K.col}"></i>${esc(d.project)}${d.model ? `<em class="model t${K.lvl}">${esc(d.model.label)}</em>` : ''}${d.effort ? `<em class="effort e${(EFFORTS[d.effort] || [0])[0]}">${esc(d.effort)}</em>` : ''}</span>`;
     if (html !== el.html) { el.card.innerHTML = html; el.html = html; }
     if (signHtml !== el.signHtml) { el.sign.innerHTML = signHtml; el.signHtml = signHtml; el.sign.title = d.cwd || ''; }
     el.card.classList.toggle('asking', va === 'asking');
+    el.card.classList.toggle('replaying', !!r.replay);
   }
   for (const [k, el] of cardEls) if (!keep.has(k)) { el.sign.remove(); el.card.remove(); cardEls.delete(k); }
 }
@@ -1960,6 +2162,7 @@ const $ = (id) => document.getElementById(id);
 $('btn-legend').onclick = () => $('legend').classList.toggle('hidden');
 $('legend-close').onclick = () => $('legend').classList.add('hidden');
 $('zoom-hint').onclick = () => { focusKey = null; };
+$('btn-mini').onclick = openMini;
 $('legend').onclick = (e) => { if (e.target.id === 'legend') $('legend').classList.add('hidden'); };
 $('btn-demo').onclick = () => { demo = !demo; if (demo) startDemo(); $('btn-demo').classList.toggle('on', demo); $('btn-demo').textContent = demo ? '✨ Demo on' : '✨ Demo'; };
 $('legend-grid').innerHTML = Object.values(ACT_INFO).map(([ic, title, tools]) => `<div><span class="ic">${ic}</span><span><b>${title}</b><small>${tools}</small></span></div>`).join('')
@@ -1968,7 +2171,40 @@ $('legend-grid').innerHTML = Object.values(ACT_INFO).map(([ic, title, tools]) =>
   + `<div><span class="ic">🧠</span><span><b>Reasoning (effort)</b><small>bars next to the head: low ▮ · medium ▮▮ · high ▮▮▮ · xhigh ▮▮▮▮ · max ▮▮▮▮▮ – they pulse while thinking</small></span></div>`;
 
 let notifiedAsking = new Set();
+const MINI_MODE = new URLSearchParams(location.search).has('mini');
+let miniWin = null;
+function miniHtml() {
+  const list = [...rooms.values()].filter((r) => !r.data.ending).sort((a, b) => (b.vact === 'asking') - (a.vact === 'asking'));
+  if (!list.length) return '<p class="m-empty">🌙 No agents right now</p>';
+  return list.map((r) => {
+    const d = r.data, va = r.vact || visualAct(r, lastT), cls = va === 'asking' ? 'ask' : va === 'sleep' ? 'zzz' : 'busy';
+    const ic = va === 'sleep' ? '💤' : d.icon, txt = va === 'sleep' ? 'Asleep – waiting for you' : d.text;
+    const info = [d.model ? d.model.label : '', d.effort, d.ctx && d.ctx.max ? 'ctx ' + Math.round(d.ctx.used / d.ctx.max * 100) + '%' : ''].filter(Boolean).join(' · ');
+    return `<div class="m-row ${cls}" data-key="${esc(r.key)}"><i></i><b>${esc(d.project)}</b><span>${esc(ic)} ${esc(txt)}</span><em>${esc(info)}</em></div>`;
+  }).join('');
+}
+function openMini() {
+  if (miniWin && !miniWin.closed) { miniWin.focus(); return; }
+  if (window.documentPictureInPicture) {
+    documentPictureInPicture.requestWindow({ width: 320, height: 260 }).then((w) => {
+      miniWin = w;
+      for (const l of document.querySelectorAll('link[rel=stylesheet]')) { const c = w.document.createElement('link'); c.rel = 'stylesheet'; c.href = l.href; w.document.head.append(c); }
+      w.document.title = 'Agentovo'; w.document.body.className = 'mini'; w.document.body.innerHTML = '<div id="mini"></div>';
+      w.document.body.onclick = (e) => { const row = e.target.closest('.m-row'); if (row) { focusKey = row.dataset.key; window.focus(); } };
+      w.addEventListener('pagehide', () => { miniWin = null; });
+      updateHud(lastT);
+    }).catch(() => { miniWin = window.open('?mini', 'agentovo-mini', 'popup,width=340,height=300'); });
+  } else miniWin = window.open('?mini' + (demo ? '&demo' : ''), 'agentovo-mini', 'popup,width=340,height=300');
+}
+addEventListener('message', (e) => { if (e.origin === location.origin && e.data && e.data.agentovoFocus) { focusKey = e.data.agentovoFocus; window.focus(); } });
+if (MINI_MODE) {
+  document.body.classList.add('mini');
+  $('mini').onclick = (e) => { const row = e.target.closest('.m-row'); if (row && window.opener) { window.opener.postMessage({ agentovoFocus: row.dataset.key }, location.origin); window.opener.focus(); } };
+}
+
 function updateHud(now) {
+  if (MINI_MODE) { $('mini').innerHTML = miniHtml(); return; }
+  if (miniWin && !miniWin.closed && miniWin.document && miniWin.document.getElementById('mini')) miniWin.document.getElementById('mini').innerHTML = miniHtml();
   const list = sessionsNow().filter((s) => !s.ending);
   const waiting = [...rooms.values()].filter((r) => r.vact === 'asking');
   $('chip-agents').textContent = `🧙 ${list.length} ${list.length === 1 ? 'agent' : 'agents'}`;
@@ -2019,6 +2255,7 @@ function step(nowMs) {
 
   if (demo) demoTick(nowMs);
   sync(nowMs);
+  if (MINI_MODE) { for (const r of rooms.values()) r.vact = visualAct(r, nowMs); if (nowMs - hudAt > 500) { hudAt = nowMs; updateHud(nowMs); } return; }
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   drawSky(t);

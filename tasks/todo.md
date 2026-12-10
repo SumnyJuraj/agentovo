@@ -61,12 +61,18 @@ Baseline (headless Firefox, software canvas, 4 demo islands): 154 ms/frame; isla
 - [x] Perf: sky drawn from a cached layer (gradient + sun + hills), only moving things live
 - [x] Perf: per-island static layer (island, floor, walls) cached in an offscreen canvas at the exact device scale, covering only the visible part; animated bits (window, clock, portal swirl, runes, light pools, lighthouse beam) drawn live; rebuilt on scale / night step / todos / season change
 - [x] Perf: re-measure, target ≥ 2× faster → 163 → 75 ms (overview, 2.2×), zoomed 68 ms; static furniture behind moving things is cached too; adaptive 30 fps when frames are expensive
-- [ ] 1 Context jar (context window fill from the transcript, emptied on compaction)
-- [ ] 2 Paper pile = uncommitted git changes; commit ties it into a bundle, push flies it away
-- [ ] 3 Real diff on the monitor: file tab + green/red lines (+N −M)
-- [ ] 4 Timeline hover (what was happening) + click to replay that moment in the room
-- [ ] 5 Model change transformation (glow + swap)
-- [ ] 6 Trophies on a shelf for project milestones (persisted per project)
-- [ ] 7 Room gets lived-in with time spent on the project (persisted)
-- [ ] 9 Mini window (Document Picture-in-Picture, always on top; popup fallback)
-- [ ] README, screenshots, commit + push
+- [x] 1 Context jar (context window fill from the transcript, emptied on compaction)
+- [x] 2 Paper pile = uncommitted git changes; commit ties it into a bundle, push flies it away
+- [x] 3 Real diff on the monitor: file tab + green/red lines (+N −M)
+- [x] 4 Timeline hover (what was happening) + click to replay that moment in the room
+- [x] 5 Model change transformation (glow + swap)
+- [x] 6 Trophies on a shelf for project milestones (persisted per project)
+- [x] 7 Room gets lived-in with time spent on the project (persisted)
+- [x] 9 Mini window (Document Picture-in-Picture, always on top; popup fallback)
+- [x] README, screenshots, commit + push
+
+## Review – round 3 (2026-12-10)
+- Perf (headless Firefox, software canvas, 4 islands): 163 → 75 ms per frame; zoomed 68 ms. Visual output checked against the uncached path (`?nocache`).
+- Hook → server tested with simulated events: context 243k/1M from a transcript, git dirty count, edit size +4 −2, commit detection, project stats saved to projects.json.
+- Screenshots: zoomed room at night (jar, trophies, bunting, fairy lights, photo, runner, diff on the monitor, card with context / uncommitted / trophies), morph sparkles, mini window, overview.
+- Not verifiable headless: timeline hover tooltip and click-to-replay (mouse), Document Picture-in-Picture (Chrome only).

@@ -31,8 +31,9 @@ function claudePid() {
 // Current model and reasoning effort: the latest request in the transcript
 // (catches /model and /effort switches too), otherwise env and settings.
 const EFFORT_RE = /"(?:perTurnEffort|effort)":"(low|medium|high|xhigh|max)"/g;
+const USAGE_RE = /"usage":\{([^{}]*)/g;
 function detectRuntime(ev) {
-  let model = '', effort = '';
+  let model = '', effort = '', ctx = 0;
   if (ev.transcript_path) {
     try {
       const fd = fs.openSync(ev.transcript_path, 'r');
@@ -45,7 +46,13 @@ function detectRuntime(ev) {
         if (ms && !model) model = ms[ms.length - 1].slice(9, -1);
         const es = [...text.matchAll(EFFORT_RE)];
         if (es.length && !effort) effort = es[es.length - 1][1];
-        if ((model && effort) || n === size) break;
+        // context in use = everything the last request sent (fresh + cached input) plus what it wrote
+        const us = [...text.matchAll(USAGE_RE)];
+        if (us.length && !ctx) {
+          const u = us[us.length - 1][1], num = (k) => +((u.match(new RegExp('"' + k + '":(\\d+)')) || [])[1] || 0);
+          ctx = num('input_tokens') + num('cache_creation_input_tokens') + num('cache_read_input_tokens') + num('output_tokens');
+        }
+        if ((model && effort && ctx) || n === size) break;
       }
       fs.closeSync(fd);
     } catch {}
@@ -58,7 +65,7 @@ function detectRuntime(ev) {
       effort = (model && st.modelSettings && st.modelSettings[model] && st.modelSettings[model].effortLevel) || st.effortLevel || '';
     } catch {}
   }
-  return { model, effort };
+  return { model, effort, ctx };
 }
 
 function request(method, p, body, timeout = 600) {
@@ -100,6 +107,15 @@ async function main() {
   const rt = detectRuntime(ev);
   ev.model_id = rt.model;
   ev.effort_level = rt.effort;
+  if (rt.ctx && !ev.agent_id) ev.ctx_tokens = rt.ctx;
+  // Size of an edit (+added −removed lines) – computed here because the contents aren't sent
+  const lines = (x) => (typeof x === 'string' && x ? x.split('\n').length : 0);
+  const ti = ev.tool_input;
+  if (ti && ev.hook_event_name === 'PreToolUse') {
+    if (ev.tool_name === 'Write') ev.diff = { add: lines(ti.content), del: 0 };
+    else if (ev.tool_name === 'Edit') ev.diff = { add: lines(ti.new_string), del: lines(ti.old_string) };
+    else if (ev.tool_name === 'MultiEdit' && Array.isArray(ti.edits)) ev.diff = ti.edits.reduce((d, x) => ({ add: d.add + lines(x.new_string), del: d.del + lines(x.old_string) }), { add: 0, del: 0 });
+  }
   delete ev.transcript_path;
   // File contents and outputs aren't needed – send only what gets drawn.
   const r = ev.tool_response;

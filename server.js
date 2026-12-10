@@ -5,6 +5,8 @@
 'use strict';
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
+const { execFile } = require('child_process');
 const path = require('path');
 
 const PORT = +process.env.AGENTOVO_PORT || 47321;
@@ -111,33 +113,84 @@ function newSession(key, ev, now) {
     todos: [], subagents: 0, helper: '', err: 0, ending: false, endAt: 0,
     counts: { tools: 0, edits: 0, reads: 0, searches: 0, web: 0, bash: 0, agents: 0, prompts: 0 },
     files: 0, history: [], model: null, effort: '', kids: [], done: 0,
+    ctx: null, dirty: null, diff: null, commitAt: 0, pushAt: 0,
   };
 }
 const fileSets = new Map();
 
+// ── Per-project stats, kept across sessions (trophies, how lived-in the room is) ──
+const CACHE_DIR = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'agentovo');
+const PROJ_FILE = path.join(CACHE_DIR, 'projects.json');
+let projects = {};
+try { projects = JSON.parse(fs.readFileSync(PROJ_FILE, 'utf8')) || {}; } catch {}
+let projSave = null;
+function flushProjects() { if (projSave) { clearTimeout(projSave); projSave = null; } try { fs.mkdirSync(CACHE_DIR, { recursive: true }); fs.writeFileSync(PROJ_FILE, JSON.stringify(projects)); } catch {} }
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { flushProjects(); process.exit(0); });
+function saveProjects() {
+  if (projSave) return;
+  projSave = setTimeout(() => {
+    projSave = null;
+    try { fs.mkdirSync(CACHE_DIR, { recursive: true }); fs.writeFileSync(PROJ_FILE + '.tmp', JSON.stringify(projects)); fs.renameSync(PROJ_FILE + '.tmp', PROJ_FILE); } catch {}
+  }, 15000);
+}
+const projOf = (s) => (projects[s.cwd || s.key] ||= { activeMs: 0, sessions: 0, tasks: 0, commits: 0, pushes: 0, deploys: 0, tests: 0, lines: 0, since: Date.now() });
+const ACTIVE = (a) => a && a !== 'idle' && a !== 'arrive' && a !== 'leave';
+const ticks = new Map();                                              // key → [since, act] of the current stretch
+function projectTick(s, act, now) {
+  const p = projOf(s), k = ticks.get(s.key);
+  if (k && ACTIVE(k[1])) p.activeMs += Math.max(0, now - k[0]);
+  ticks.set(s.key, [now, act]);
+  saveProjects();
+}
+function projView(s, now) {
+  const p = { ...projOf(s) }, k = ticks.get(s.key);
+  if (k && ACTIVE(k[1])) p.activeMs += now - k[0];
+  return p;
+}
+
+// Context window of a model (tokens). Current (5.x / Fable / Mythos) models have 1M, older ones 200K.
+function ctxWindow(m) {
+  if (+process.env.AGENTOVO_CONTEXT) return +process.env.AGENTOVO_CONTEXT;
+  if (!m) return 1e6;
+  const v = parseFloat((m.label.match(/\d+(\.\d+)?/) || [])[0]) || 0;
+  return m.family === 'fable' || m.family === 'mythos' || v >= 5 ? 1e6 : 2e5;
+}
+
+// Uncommitted changes in the project (a pile of papers on the desk)
+const gitAt = new Map();
+function refreshGit(s, force) {
+  const now = Date.now();
+  if (!s.cwd || (!force && now - (gitAt.get(s.key) || 0) < 4000)) return;
+  gitAt.set(s.key, now);
+  execFile('git', ['-C', s.cwd, 'status', '--porcelain', '--untracked-files=normal'], { timeout: 3000, maxBuffer: 4e6 }, (err, out) => {
+    const n = err ? null : out.split('\n').filter(Boolean).length;
+    if (n !== s.dirty) { s.dirty = n; broadcast(); }
+  });
+}
+
 // Full activity timeline of each session (kept outside the session object so it isn't streamed raw).
 const timelines = new Map(); // key → { segs: [[t, act]], errs: [t] }
 function tlOf(s) { let tl = timelines.get(s.key); if (!tl) { tl = { segs: [], errs: [] }; timelines.set(s.key, tl); } return tl; }
-function record(s, act, now, toolCall) {
+function record(s, act, now, toolCall, label = '', sub = '') {
   const tl = tlOf(s);
   // The model writes a tool call before PreToolUse fires, so that time belongs to the new tool's activity.
   // Before a prompt / stop it was thinking or writing the answer.
   if (tl.postAt && tl.segs.length && tl.postAt > tl.segs[tl.segs.length - 1][0]) {
-    if (toolCall) now = tl.postAt; else if (act !== 'thinking') { const p = tl.postAt; tl.postAt = 0; record(s, 'thinking', p); }
+    if (toolCall) now = tl.postAt; else if (act !== 'thinking') { const p = tl.postAt; tl.postAt = 0; record(s, 'thinking', p, false, 'Thinking'); }
   }
   tl.postAt = 0;
   const last = tl.segs[tl.segs.length - 1];
-  if (last && last[1] === act) return;
-  if (last && now - last[0] < 400) { last[1] = act; return; }       // ignore flickers shorter than 0.4 s
-  tl.segs.push([now, act]);
+  if (last && last[1] === act && last[2] === label) return;
+  if (last && now - last[0] < 400) { last[1] = act; last[2] = label; last[3] = sub; return; } // ignore flickers shorter than 0.4 s
+  tl.segs.push([now, act, label, sub]);
   if (tl.segs.length > 20000) tl.segs.splice(0, tl.segs.length - 20000);
 }
 // Squeeze the ACTIVE time (sleep / waiting for the first task / leaving are cut out) into B slots.
 function squeeze(segs, errs, now, B) {
   const runs = []; let total = 0;
-  segs.forEach(([a, act], i) => {
+  segs.forEach(([a, act, label, sub], i) => {
     const b = i + 1 < segs.length ? segs[i + 1][0] : now;
-    if (b > a && act !== 'idle' && act !== 'arrive' && act !== 'leave') { runs.push([a, b, act, total]); total += b - a; }
+    if (b > a && act !== 'idle' && act !== 'arrive' && act !== 'leave') { runs.push([a, b, act, total, label || '', sub || '']); total += b - a; }
   });
   const from = segs.length ? segs[0][0] : now;
   if (!total) return { from, span: 0, slots: [], shares: [], errs: [] };
@@ -150,8 +203,16 @@ function squeeze(segs, errs, now, B) {
     }
   }
   const pick = (o) => Object.keys(o).sort((x, y) => o[y] - o[x])[0] || '';
+  // what was going on in the middle of each slot: [label, act, sub, clock time] – for the hover tip and replay
+  const lab = []; let ri = 0;
+  for (let k = 0; k < B; k++) {
+    const mid = (k + 0.5) * w;
+    while (ri < runs.length - 1 && runs[ri][3] + runs[ri][1] - runs[ri][0] <= mid) ri++;
+    const [a, , act, off, label, sub] = runs[ri];
+    lab.push([label, act, sub, Math.round(a + (mid - off))]);
+  }
   const at = (t) => { for (const [a, b, , off] of runs) if (t >= a && t <= b) return off + (t - a); const prev = runs.filter((r) => r[1] <= t).pop(); return prev ? prev[3] + prev[1] - prev[0] : 0; };
-  return { from, span: total, slots: slots.map(pick), shares: Object.entries(sum).map(([a, ms]) => [a, Math.round((ms / total) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor(at(t) / w))) };
+  return { from, span: total, slots: slots.map(pick), lab, shares: Object.entries(sum).map(([a, ms]) => [a, Math.round((ms / total) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor(at(t) / w))) };
 }
 const BUCKETS = 96;
 function summary(s, now) {
@@ -160,7 +221,8 @@ function summary(s, now) {
 }
 
 function setAct(s, act, sub, icon, text, detail, now, toolCall) {
-  record(s, act, now, toolCall);
+  record(s, act, now, toolCall, detail ? `${text}: ${short(detail, 60)}` : text, sub);
+  projectTick(s, act, now);
   Object.assign(s, { act, sub, icon, text, detail: short(detail, 90), phase: 'pre', lastAt: now });
   s.history.unshift({ t: now, icon, text: detail ? `${text}: ${short(detail, 48)}` : text });
   if (s.history.length > 8) s.history.length = 8;
@@ -177,12 +239,14 @@ function handle(ev) {
     s = newSession(key, ev, now);
     sessions.set(key, s);
     fileSets.set(key, new Set());
+    projOf(s).sessions++; refreshGit(s, true);
   }
   s.seq++;
   if (ev.session_id) s.sessionId = ev.session_id;
   if (ev.cwd) { s.cwd = ev.cwd; s.project = base(ev.cwd); }
   if (ev.model_id && (!s.model || s.model.id !== ev.model_id)) s.model = parseModel(ev.model_id);
   if (ev.effort_level) s.effort = ev.effort_level;
+  if (ev.ctx_tokens > 0) s.ctx = { used: ev.ctx_tokens, max: ctxWindow(s.model) };
   if (s.ending && e !== 'SessionEnd') { s.ending = false; s.endAt = 0; }
 
   // Subagent events belong to a little Claude (kid), not to the main agent.
@@ -222,6 +286,12 @@ function handle(ev) {
       else if (act === 'research') c.web++;
       else if (act === 'bash') c.bash++;
       if (act === 'summon') { c.agents++; s.subagents++; }
+      const pr = projOf(s);
+      if (ev.diff && act === 'coding') { s.diff = { file: base(input.file_path || input.notebook_path || ''), add: ev.diff.add | 0, del: ev.diff.del | 0, at: now }; pr.lines += ev.diff.add | 0; }
+      if (act === 'bash' && sub === 'git' && /\bcommit\b/.test(input.command || '')) { s.commitAt = now; pr.commits++; }
+      if (act === 'bash' && sub === 'push') { s.pushAt = now; pr.pushes++; }
+      if (act === 'bash' && sub === 'deploy') pr.deploys++;
+      if (act === 'bash' && sub === 'test') pr.tests++;
       if (name === 'TodoWrite' && Array.isArray(input.todos)) {
         s.todos = input.todos.slice(0, 7).map((t) => ({ text: short(t.content || t.activeForm, 40), status: t.status }));
       }
@@ -237,6 +307,7 @@ function handle(ev) {
     case 'PostToolUseFailure': {
       s.phase = 'post';
       tlOf(s).postAt = now;
+      refreshGit(s);
       s.lastAt = now;
       if (ev.tool_name === 'Task' || ev.tool_name === 'Agent') {
         s.subagents = Math.max(0, s.subagents - 1);
@@ -259,7 +330,8 @@ function handle(ev) {
     case 'Stop':
       s.subagents = 0; s.helper = '';
       s.kids = s.kids.filter((k) => now - (k.lastAt || k.bornAt) < 15000); // background subagents may still be running
-      if (s.act !== 'idle') s.done++;                                  // finished tasks make the plant grow
+      if (s.act !== 'idle') { s.done++; projOf(s).tasks++; }           // finished tasks make the plant grow
+      refreshGit(s, true);
       setAct(s, 'idle', 'done', '💤', 'Done – going to sleep', '', now);
       break;
     case 'SubagentStop': {
@@ -284,7 +356,7 @@ function buildId() {
 }
 function snapshot() {
   const now = Date.now();
-  return JSON.stringify({ now, build: buildId(), sessions: [...sessions.values()].map((s) => ({ ...s, tl: summary(s, now) })) });
+  return JSON.stringify({ now, build: buildId(), sessions: [...sessions.values()].map((s) => ({ ...s, tl: summary(s, now), proj: projView(s, now) })) });
 }
 let pending = null;
 function broadcast() {
@@ -312,12 +384,12 @@ setInterval(() => {
       }
     }
     if (!s.ending && !s.pid && now - s.lastAt > 3 * 3600e3) { s.ending = true; s.endAt = now; changed = true; }
-    if (s.ending && now - s.endAt > 7000) { sessions.delete(k); fileSets.delete(k); timelines.delete(k); changed = true; }
+    if (s.ending && now - s.endAt > 7000) { projectTick(s, 'leave', now); sessions.delete(k); fileSets.delete(k); timelines.delete(k); ticks.delete(k); gitAt.delete(k); changed = true; }
   }
   if (changed) broadcast();
   for (const res of clients) res.write(': ping\n\n');
   // The server exits on its own after an hour with no agents and no viewers.
-  if (!sessions.size && !clients.size && now - lastActivity > 3600e3) process.exit(0);
+  if (!sessions.size && !clients.size && now - lastActivity > 3600e3) { flushProjects(); process.exit(0); }
 }, 4000);
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };

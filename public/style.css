@@ -112,3 +112,26 @@ code { font-family: var(--mono); background: rgba(160,110,160,.15); padding: 1px
 .card.dragging { cursor: grabbing; box-shadow: 0 10px 0 rgba(90,50,90,.14), 0 22px 40px rgba(20,10,40,.35); }
 .card .reset { display: none; position: absolute; top: 6px; right: 8px; border: 0; background: rgba(120,80,130,.12); color: #6b4f78; border-radius: 8px; width: 22px; height: 22px; font-size: 13px; cursor: pointer; }
 .card.moved .reset { display: block; }
+
+/* timeline: hover tip, replay */
+.tl-bar { cursor: pointer; }
+#tl-tip { position: fixed; left: 0; top: 0; z-index: 20; pointer-events: none; opacity: 0; transition: opacity .12s; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis;
+  background: rgba(40,30,70,.92); color: #fff; font: 500 12px Fredoka, sans-serif; padding: 5px 9px; border-radius: 9px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.card.replaying { border-color: #8fd3ff; box-shadow: 0 0 0 3px rgba(143,211,255,.45), 0 12px 26px rgba(20,10,40,.28); }
+.card .trophies { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 15px; }
+.card .trophies small { font-size: 11px; color: #8a7a95; margin-left: 4px; }
+
+/* mini window */
+#mini { display: none; }
+body.mini { background: linear-gradient(#2a2458, #4a3b7a); margin: 0; overflow: auto; min-height: 100vh; }
+body.mini > :not(#mini):not(script) { display: none !important; }
+body.mini #mini { display: block; padding: 8px; font-family: Fredoka, sans-serif; }
+.m-row { display: grid; grid-template-columns: 10px 1fr; column-gap: 8px; background: #fff8ee; border-radius: 12px; padding: 7px 10px; margin-bottom: 7px; cursor: pointer; box-shadow: 0 3px 0 rgba(0,0,0,.15); }
+.m-row i { grid-row: 1 / 4; width: 10px; height: 10px; border-radius: 50%; align-self: center; background: #5bd38a; box-shadow: 0 0 6px #5bd38a; }
+.m-row.ask { outline: 2px solid #ffb020; animation: pulse 1.2s ease-in-out infinite; }
+.m-row.ask i { background: #ffb020; box-shadow: 0 0 8px #ffb020; }
+.m-row.zzz { opacity: .78; } .m-row.zzz i { background: #9a94b8; box-shadow: none; }
+.m-row b { font-size: 14px; color: #3a2440; }
+.m-row span { font-size: 12.5px; color: #4a3a55; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-row em { font-size: 11px; color: #8a7a95; font-style: normal; }
+.m-empty { color: #fff; text-align: center; margin-top: 30px; }

@@ -93,6 +93,19 @@ The card under each island shows the current activity, its detail (file, query o
 - **Waiting for you:** the island that needs you rises towards the camera and glows, while the others dim.
 - **Rope bridges** connect islands working on the same project, and doves carry `SendMessage` notes across them.
 
+### What the room tells you
+- **The jar on the bookshelf** fills up as the context window is used (green → amber → red) and empties when the context is compacted.
+- **Papers on the desk** = uncommitted changes in the project (`git status`). A commit ties them into a bundle with a wax seal, a push flies it away.
+- **The monitor** shows the file being edited and the real size of the edit (`+12 −3`).
+- **Trophies** appear on a shelf for project milestones (first deploy, first push, 20 commits, 25 test runs, 1,000 lines, 50 tasks, 10 hours), kept across sessions in `~/.cache/agentovo/projects.json`.
+- **The room gets cosier** the longer you work on a project: a framed photo, bunting, fairy lights, a runner by the door.
+- **Switching the model** (`/model`) makes Claude glow and transform into its new look.
+- **The timeline** on the card: hover it to see what was going on at that moment, click it to replay that moment in the room.
+- **📌 Mini** opens a small window with just the agents (it stays on top in Chrome / Edge; elsewhere it's a small popup).
+
+### Performance
+The static parts of each island (rock, floor, walls and the furniture behind everything that moves) are drawn once into an offscreen canvas at the exact screen scale, so a frame only draws what moves. If frames still get expensive, the calm scene drops to ~30 fps; zooming and dragging stay smooth. `?nocache` turns the cache off, `?fps=30` forces the lower rate.
+
 ---
 
 ## Controls
