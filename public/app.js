@@ -1017,19 +1017,24 @@ function syncKids(r, now) {
       if (anon) { r.kids.delete(anon.id); anon.id = d.id; k = anon; r.kids.set(d.id, k); }
     }
     if (!k) { k = { id: d.id, x: RUG[0], y: RUG[1], face: 1, walking: false, born: now, phase: Math.random() * TAU, gone: 0 }; r.kids.set(d.id, k); poof(RUG[0], RUG[1]); }
-    k.i = i; k.data = d; k.gone = 0; seen.add(d.id);
+    k.i = i; k.data = d; k.gone = 0; k.ret = 0; seen.add(d.id);
   }
   for (const [id, k] of r.kids) {
     if (seen.has(id)) continue;
-    if (!k.gone) { k.gone = now; poof(k.x, k.y); }
-    if (now - k.gone > 500) r.kids.delete(id);
+    if (!k.gone && !k.ret) k.ret = now;                               // finished: walk the result over to the big Claude
+    if (k.ret && !k.gone && (Math.hypot(k.x - r.x, k.y - r.y) < 0.75 || now - k.ret > 4000)) {
+      k.gone = now; poof(k.x, k.y);
+      const [mx, my] = P(r.x, r.y, 30); for (let j = 0; j < 10; j++) emit(r, { type: 'spark', x: mx + (Math.random() - 0.5) * 20, y: my - Math.random() * 20, vx: (Math.random() - 0.5) * 20, vy: -15 - Math.random() * 15, life: 1, size: 2, color: '#fff3a0' });
+    }
+    if (k.gone && now - k.gone > 500) r.kids.delete(id);
   }
 }
-function updateKid(k, t, dt) {
+function updateKid(k, t, dt, r) {
   const d = k.data || {};
   let tx, ty;
   k.st = null;
-  if (d.act && ST[d.act] && !['summon', 'asking', 'idle', 'thinking', 'arrive', 'leave'].includes(d.act)) {
+  if (k.ret) { tx = r.x + 0.55; ty = r.y + 0.55; }
+  else if (d.act && ST[d.act] && !['summon', 'asking', 'idle', 'thinking', 'arrive', 'leave'].includes(d.act)) {
     k.st = stationFor(d.act, d.sub);
     const o = KID_OFF[k.i % KID_OFF.length];
     tx = clamp(k.st.x + o[0], 0.5, N - 0.5); ty = clamp(k.st.y + o[1], 0.5, N - 0.5);
@@ -1217,17 +1222,23 @@ function drawRoom(r, t, dt, now) {
   syncKids(r, now);
   const kidBubbles = [];
   for (const k of r.kids.values()) {
-    updateKid(k, t, dt);
+    updateKid(k, t, dt, r);
     const [kx, ky] = P(k.x, k.y);
     const ks = CS * KID.size;
     const kpose = k.walking || !k.st ? 'walk' : k.st.pose;
     const kalpha = k.gone ? clamp(1 - (now - k.gone) / 500, 0, 1) : clamp((now - k.born) / 400, 0, 1);
     items.push([k.x + k.y + 0.04, () => {
       ctx.save(); ctx.translate(kx, ky); ctx.scale(ks, ks);
-      drawClaude({ t: t + k.phase, tier: KID, seed: k.phase, busy: true, face: k.face, walking: k.walking, pose: kpose === 'type' ? 'type' : kpose, sit: false, glasses: false, sleep: false, mouth: '', alpha: kalpha });
+      drawClaude({ t: t + k.phase, tier: KID, seed: k.phase, busy: true, face: k.face, walking: k.walking, pose: k.ret ? 'book' : kpose, sit: false, glasses: false, sleep: false, mouth: '', alpha: kalpha });
+      if (k.ret && !k.gone) { // the result scroll, held up high
+        const by = gy(-2.2) + Math.sin(t * 9) * 0.8;
+        ctx.fillStyle = '#fff3d6'; ctx.fillRect(-9, by, 18, 7); ctx.fillStyle = '#d9b77a'; ctx.fillRect(-11, by - 1, 3, 9); ctx.fillRect(8, by - 1, 3, 9);
+        ctx.fillStyle = 'rgba(120,80,60,.6)'; ctx.fillRect(-6, by + 2, 11, 0.9); ctx.fillRect(-6, by + 4.2, 8, 0.9);
+        ctx.fillStyle = '#e0435a'; ctx.beginPath(); ctx.arc(0, by + 7.5, 1.8, 0, TAU); ctx.fill();
+      }
       ctx.restore();
     }]);
-    if (!k.walking && k.data && k.data.icon && !k.gone) kidBubbles.push([kx, ky - 5 * PH * ks - 6, k.data.act === 'bash' ? (BASH_ICON[k.data.sub] || '💻') : k.data.icon]);
+    if (!k.walking && !k.ret && k.data && k.data.icon && !k.gone) kidBubbles.push([kx, ky - 5 * PH * ks - 6, k.data.act === 'bash' ? (BASH_ICON[k.data.sub] || '💻') : k.data.icon]);
   }
   items.sort((p, q) => p[0] - q[0]);
   for (const [, fn] of items) fn();
@@ -1349,6 +1360,7 @@ const DEMO_STEPS = [
 const DEMO_TODOS = ['Design the schema', 'Add an API endpoint', 'Write tests', 'Fix the cart', 'Update README', 'Deploy to staging'];
 function demoTick(now) {
   for (const s of demoSessions) {
+    if (!s._tlAt || now - s._tlAt > 1000) { s._tlAt = now; s.tl = tlSummary(s._segs, s._errs, s.startedAt, Date.now()); }
     if (params.get('act')) { if (s.act !== params.get('act') || (params.get('sub') && s.sub !== params.get('sub'))) { const st = DEMO_STEPS.find((x) => x[0] === params.get('act') && (!params.get('sub') || x[1] === params.get('sub'))); [s.act, s.sub, s.icon, s.text, s.detail] = st; s.seq++; } if (params.get('kids')) { s.subagents = +params.get('kids'); if (!s.kids.length) s.kids = ['reading', 'searching', 'bash', 'coding'].slice(0, s.subagents).map((a, i) => { const ks = DEMO_STEPS.find((x) => x[0] === a); return { id: 'k' + i, act: ks[0], sub: ks[1], icon: ks[2], text: ks[3], detail: ks[4] }; }); } continue; }
     if (now < s._next) continue;
     s._next = now + 2600 + Math.random() * 3500;
@@ -1367,6 +1379,7 @@ function demoTick(now) {
     });
     if (Math.random() < 0.08 && st[0] !== 'idle') s.err = Date.now();
     if (st[0] === 'planning') { const done = Math.floor(Math.random() * 4); s.todos = DEMO_TODOS.map((x, i) => ({ text: x, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending' })); }
+    s._segs.push([Date.now(), st[0]]); if (s.err === Date.now()) s._errs.push(Date.now());
     s.history.unshift({ t: Date.now(), icon: st[2], text: st[4] ? `${st[3]}: ${st[4]}` : st[3] });
     s.history.length = Math.min(s.history.length, 8);
   }
@@ -1374,12 +1387,18 @@ function demoTick(now) {
 function startDemo() {
   const names = ['eshop-frontend', 'ml-pipeline', 'thesis', 'api-server'].slice(0, clamp(+params.get('demo') || 4, 1, 4));
   const now = performance.now();
+  const fakePast = (start) => { // a believable history: bursts of work, thinking in between, a nap or two
+    const segs = [[start, 'arrive']], errs = []; let t = start + 20000;
+    const pool = ['coding', 'coding', 'coding', 'reading', 'searching', 'bash', 'bash', 'research', 'planning', 'thinking', 'thinking', 'magic', 'summon', 'asking', 'viewing'];
+    while (t < Date.now() - 5000) { const a = Math.random() < 0.06 ? 'idle' : pool[Math.floor(Math.random() * pool.length)]; segs.push([t, a]); if (a === 'bash' && Math.random() < 0.25) errs.push(t + 5000); t += (a === 'idle' ? 90000 : 8000) + Math.random() * 40000; }
+    return [segs, errs];
+  };
   demoSessions = names.map((p, i) => {
     const st = DEMO_STEPS[(i * 5) % DEMO_STEPS.length];
     let model = [{ family: 'fable', label: 'Fable 5.2' }, { family: 'opus', label: 'Opus 5.5' }, { family: 'sonnet', label: 'Sonnet 5.5' }, { family: 'haiku', label: 'Haiku 5.5' }][i];
     if (params.get('model')) model = { family: params.get('model'), label: params.get('model') }; // ?model=opus – for testing
     const effort = params.get('effort') || ['max', 'high', 'medium', 'low'][i];
-    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projects/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Reading a file', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Searching the code', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, done: [5, 3, 1, 0][i], history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
+    return { key: 'demo:' + p, project: p, model, effort, cwd: '~/projects/' + p, startedAt: Date.now() - (i + 1) * 7.3e5, lastAt: Date.now(), seq: 1, act: st[0], sub: st[1], icon: st[2], text: st[3], detail: st[4], phase: 'pre', todos: [], subagents: i === 2 ? 2 : 0, kids: i === 2 ? [{ id: 'dk1', act: 'reading', sub: '', icon: '📖', text: 'Reading a file', detail: 'data/loader.py' }, { id: 'dk2', act: 'searching', sub: 'grep', icon: '🔎', text: 'Searching the code', detail: 'def train' }] : [], helper: '', err: 0, ending: false, counts: { tools: 12 + i * 9, edits: 4 + i, reads: 6, searches: 3, web: i, bash: 2, agents: i === 2 ? 2 : 0, prompts: 1 }, files: 5 + i * 2, done: [5, 3, 1, 0][i], ...(() => { const [a, b] = fakePast(Date.now() - (i + 1) * 7.3e5); return { _segs: a, _errs: b }; })(), history: [{ t: Date.now(), icon: st[2], text: st[3] }], _next: now + 1500 + i * 900 };
   });
 }
 
@@ -1403,6 +1422,34 @@ function layout(list) {
     const cyTop = top + cellH * row + (cellH - LH * s) / 2;
     return { r, s, x: cx, y: cyTop - LTOP * s, cell: [cx - cellW / 2, top + cellH * row, cellW, cellH] };
   });
+}
+
+// Colours of activities on the session timeline
+const TL_COL = { coding: '#ff9a4a', reading: '#7cc4f5', viewing: '#c79bff', searching: '#ffcf4a', research: '#4fc3b5', bash: '#4cc97a', planning: '#f28fb0', magic: '#a77bff', summon: '#ffb3c7', asking: '#ff5a6a', thinking: '#d6cfe6', compact: '#c9a27e', idle: '#4a4670', arrive: '#e8dfcf', leave: '#4a4670' };
+const TL_ICON = { coding: '✏️', reading: '📖', viewing: '🖼️', searching: '🔎', research: '🔭', bash: '💻', planning: '📋', magic: '🔮', summon: '🐣', asking: '🔔', thinking: '💭', compact: '🧹', idle: '💤', arrive: '👋', leave: '🌙' };
+const TL_NAME = { coding: 'coding', reading: 'reading', viewing: 'images', searching: 'searching', research: 'research', bash: 'terminal', planning: 'planning', magic: 'MCP/skills', summon: 'subagents', asking: 'waiting for you', thinking: 'thinking', compact: 'compacting', idle: 'asleep', arrive: 'arriving', leave: 'leaving' };
+// Same squeeze as the server's summary() – used for the demo
+function tlSummary(segs, errs, startedAt, now, B = 96) {
+  const t0 = Math.min(startedAt, segs[0][0]), span = Math.max(1, now - t0), w = span / B;
+  const slots = Array.from({ length: B }, () => ({})), total = {};
+  segs.forEach(([a, act], i) => {
+    const b = i + 1 < segs.length ? segs[i + 1][0] : now;
+    total[act] = (total[act] || 0) + (b - a);
+    for (let k = Math.max(0, Math.floor((a - t0) / w)); k < B && t0 + k * w < b; k++) { const lo = Math.max(a, t0 + k * w), hi = Math.min(b, t0 + (k + 1) * w); if (hi > lo) slots[k][act] = (slots[k][act] || 0) + hi - lo; }
+  });
+  const pick = (o) => Object.keys(o).sort((x, y) => o[y] - o[x])[0] || '';
+  return { from: t0, span, slots: slots.map(pick), shares: Object.entries(total).map(([a, ms]) => [a, Math.round(ms / span * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: errs.map((t) => Math.min(B - 1, Math.floor((t - t0) / w))) };
+}
+function timelineHtml(tl, full) {
+  if (!tl || !tl.slots || !tl.slots.length) return '';
+  const n = tl.slots.length, stops = [];
+  for (let i = 0; i < n;) { let j = i; while (j + 1 < n && tl.slots[j + 1] === tl.slots[i]) j++; const c = TL_COL[tl.slots[i]] || 'transparent'; stops.push(`${c} ${(i / n * 100).toFixed(2)}% ${((j + 1) / n * 100).toFixed(2)}%`); i = j + 1; }
+  const errs = [...new Set(tl.errs || [])].map((k) => `<i style="left:${((k + 0.5) / n * 100).toFixed(2)}%"></i>`).join('');
+  const shares = tl.shares.filter(([a, p]) => p >= 1 && a !== 'arrive').slice(0, full ? 6 : 3)
+    .map(([a, p]) => `<span title="${TL_NAME[a] || a}"><u style="background:${TL_COL[a] || '#ccc'}"></u>${TL_ICON[a] || ''} ${full ? (TL_NAME[a] || a) + ' ' : ''}${Math.round(p)}%</span>`).join('');
+  const st = new Date(tl.from).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return `<div class="tl"><div class="tl-head"><span>Whole session · since ${st} · ${fmtDur(tl.span)}</span>${(tl.errs || []).length ? `<span class="tl-e">🐛 ${tl.errs.length}</span>` : ''}</div>`
+    + `<div class="tl-bar" style="background:linear-gradient(90deg,${stops.join(',')})">${errs}</div><div class="tl-shares">${shares}</div></div>`;
 }
 
 const cardsEl = document.getElementById('cards');
@@ -1453,6 +1500,7 @@ function updateCards(lay, now) {
       + `<div class="detail">${esc(detail)}</div>`
       + ((d.kids || []).length ? `<div class="helper">🐣 ${esc(d.kids.slice(0, 2).map((k) => `${k.icon} ${k.text}${k.detail ? ': ' + k.detail : ''}`).join(' · '))}</div>` : '')
       + `<div class="meta">${meta.map((m) => `<b>${esc(m)}</b>`).join('')}</div>`
+      + timelineHtml(d.tl, (L.dock || 0) > 0.5)
       + (showLog ? `<ul class="log">${d.history.slice(1, 4).map((h) => `<li><time>${fmtTime(h.t)}</time>${esc(h.icon)} ${esc(h.text)}</li>`).join('')}</ul>` : '');
     const K = tierOf(d.model);
     const signHtml = `<span><i style="background:${K.col}"></i>${esc(d.project)}${d.model ? `<em class="model t${K.lvl}">${esc(d.model.label)}</em>` : ''}${d.effort ? `<em class="effort e${(EFFORTS[d.effort] || [0])[0]}">${esc(d.effort)}</em>` : ''}</span>`;
@@ -1562,13 +1610,17 @@ function step(nowMs) {
   if (params.has('focus') && !step.focused && list.length) { step.focused = true; focusKey = list[clamp(+params.get('focus') || 0, 0, list.length - 1)].key; } // ?focus=N – for screenshots
   const lay = layout(list);
   lastLayout = lay;
+  for (const L of lay) { const r = L.r; r.lift = (r.lift || 0) + ((r.vact === 'asking' ? 1 : 0) - (r.lift || 0)) * Math.min(1, dt * 3); }
+  const maxLift = lay.reduce((m, L) => Math.max(m, L.r.lift), 0);
+  for (const L of lay) { const k = L.r.lift; L.s *= 1 + 0.08 * k; L.y -= 30 * k * L.s; L.fade = 1 - 0.45 * Math.max(0, maxLift - k); }
+  lay.sort((a, b) => a.r.lift - b.r.lift);                            // the lifted island is drawn on top
   const cam = camera(lay, dt);
   // the focused room is drawn last so it stays on top while zooming
   const order = cam.key ? [...lay.filter((L) => L.r.key !== cam.key), ...lay.filter((L) => L.r.key === cam.key)] : lay;
   for (const L of order) {
     const r = L.r;
     updateRoom(r, t, dt, nowMs);
-    const fade = cam.key && r.key !== cam.key ? 1 - cam.e : 1;
+    const fade = (cam.key && r.key !== cam.key ? 1 - cam.e : 1) * L.fade;
     if (fade <= 0.01) continue;
     const alpha = roomAlpha(r, nowMs) * fade;
     const rise = (1 - ease(clamp((nowMs - r.born) / 900, 0, 1))) * 60;
@@ -1578,13 +1630,14 @@ function step(nowMs) {
     if (cam.e) { ctx.translate(cam.ax, cam.ay); ctx.scale(cam.m, cam.m); ctx.translate(-cam.bx, -cam.by); }
     ctx.translate(L.x, L.y + (bob + rise) * L.s);
     ctx.scale(L.s, L.s);
+    if (r.lift > 0.02) { ctx.globalCompositeOperation = 'lighter'; glow(0, 60, 330, '#ffcf6b', 0.28 * r.lift * (0.75 + 0.25 * Math.sin(t * 3))); ctx.globalCompositeOperation = 'source-over'; }
     try { drawRoom(r, t, dt, nowMs); } catch (err) { reportError(err); }
     ctx.restore();
   }
   updateCards(lay.map((L) => {
     if (!cam.e) return L;
     const [x, y] = camPt(cam, L.x, L.y);
-    return { ...L, x, y, s: L.s * cam.m, fade: L.r.key === cam.key ? 1 : 1 - cam.e, dock: L.r.key === cam.key ? cam.e : 0 };
+    return { ...L, x, y, s: L.s * cam.m, fade: (L.r.key === cam.key ? 1 : 1 - cam.e) * L.fade, dock: L.r.key === cam.key ? cam.e : 0 };
   }), nowMs);
   const hint = $('zoom-hint'); hint.style.opacity = cam.e; hint.style.pointerEvents = cam.e > 0.5 ? 'auto' : 'none';
   if (nowMs - hudAt > 500) { hudAt = nowMs; updateHud(nowMs); }

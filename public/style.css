@@ -97,3 +97,12 @@ code { font-family: var(--mono); background: rgba(160,110,160,.15); padding: 1px
 
 #zoom-hint { position: fixed; left: 50%; top: 112px; transform: translateX(-50%); z-index: 4; transition: none; }
 #zoom-hint small { opacity: .65; font-weight: 400; margin-left: 4px; }
+
+/* whole-session timeline on the card */
+.tl { margin-top: 8px; }
+.tl-head { display: flex; justify-content: space-between; font-size: 10.5px; color: #8a7a96; margin-bottom: 3px; }
+.tl-e { color: #c43d52; }
+.tl-bar { position: relative; height: 9px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(60,30,70,.12); }
+.tl-bar i { position: absolute; top: -3px; width: 2px; height: 15px; margin-left: -1px; background: #e0435a; border-radius: 1px; box-shadow: 0 0 0 1px rgba(255,255,255,.7); }
+.tl-shares { display: flex; flex-wrap: wrap; gap: 4px 9px; margin-top: 4px; font-size: 10.5px; color: #5c4a68; }
+.tl-shares u { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 3px; text-decoration: none; vertical-align: 0; }

@@ -115,7 +115,44 @@ function newSession(key, ev, now) {
 }
 const fileSets = new Map();
 
-function setAct(s, act, sub, icon, text, detail, now) {
+// Full activity timeline of each session (kept outside the session object so it isn't streamed raw).
+const timelines = new Map(); // key → { segs: [[t, act]], errs: [t] }
+function tlOf(s) { let tl = timelines.get(s.key); if (!tl) { tl = { segs: [], errs: [] }; timelines.set(s.key, tl); } return tl; }
+function record(s, act, now, toolCall) {
+  const tl = tlOf(s);
+  // The model writes a tool call before PreToolUse fires, so that time belongs to the new tool's activity.
+  // Before a prompt / stop it was thinking or writing the answer.
+  if (tl.postAt && tl.segs.length && tl.postAt > tl.segs[tl.segs.length - 1][0]) {
+    if (toolCall) now = tl.postAt; else if (act !== 'thinking') { const p = tl.postAt; tl.postAt = 0; record(s, 'thinking', p); }
+  }
+  tl.postAt = 0;
+  const last = tl.segs[tl.segs.length - 1];
+  if (last && last[1] === act) return;
+  if (last && now - last[0] < 400) { last[1] = act; return; }       // ignore flickers shorter than 0.4 s
+  tl.segs.push([now, act]);
+  if (tl.segs.length > 20000) tl.segs.splice(0, tl.segs.length - 20000);
+}
+// Squeeze the whole session into BUCKETS slots (dominant activity per slot) plus total shares.
+const BUCKETS = 96;
+function summary(s, now) {
+  const tl = timelines.get(s.key);
+  if (!tl || !tl.segs.length) return null;
+  const t0 = Math.min(s.startedAt, tl.segs[0][0]), span = Math.max(1, now - t0), w = span / BUCKETS;
+  const slots = Array.from({ length: BUCKETS }, () => ({})), total = {};
+  for (let i = 0; i < tl.segs.length; i++) {
+    const [a, act] = tl.segs[i], b = i + 1 < tl.segs.length ? tl.segs[i + 1][0] : now;
+    total[act] = (total[act] || 0) + (b - a);
+    for (let k = Math.max(0, Math.floor((a - t0) / w)); k < BUCKETS && t0 + k * w < b; k++) {
+      const lo = Math.max(a, t0 + k * w), hi = Math.min(b, t0 + (k + 1) * w);
+      if (hi > lo) slots[k][act] = (slots[k][act] || 0) + (hi - lo);
+    }
+  }
+  const pick = (o) => Object.keys(o).sort((x, y) => o[y] - o[x])[0] || '';
+  return { from: t0, span, slots: slots.map(pick), shares: Object.entries(total).map(([a, ms]) => [a, Math.round((ms / span) * 1000) / 10]).sort((x, y) => y[1] - x[1]), errs: tl.errs.map((t) => Math.min(BUCKETS - 1, Math.floor((t - t0) / w))) };
+}
+
+function setAct(s, act, sub, icon, text, detail, now, toolCall) {
+  record(s, act, now, toolCall);
   Object.assign(s, { act, sub, icon, text, detail: short(detail, 90), phase: 'pre', lastAt: now });
   s.history.unshift({ t: now, icon, text: detail ? `${text}: ${short(detail, 48)}` : text });
   if (s.history.length > 8) s.history.length = 8;
@@ -168,7 +205,7 @@ function handle(ev) {
       const name = ev.tool_name || '';
       const input = ev.tool_input || {};
       const [act, sub, icon, text, detail] = classifyTool(name, input);
-      setAct(s, act, sub, icon, text, detail, now);
+      setAct(s, act, sub, icon, text, detail, now, true);
       s.counts.tools++;
       const c = s.counts;
       if (act === 'coding') c.edits++;
@@ -191,6 +228,7 @@ function handle(ev) {
     case 'PostToolUse':
     case 'PostToolUseFailure': {
       s.phase = 'post';
+      tlOf(s).postAt = now;
       s.lastAt = now;
       if (ev.tool_name === 'Task' || ev.tool_name === 'Agent') {
         s.subagents = Math.max(0, s.subagents - 1);
@@ -199,7 +237,7 @@ function handle(ev) {
         if (!s.subagents && !s.kids.length) s.helper = '';
       }
       const r = ev.tool_response;
-      if (e === 'PostToolUseFailure' || (r && typeof r === 'object' && (r.is_error === true || r.interrupted === true))) s.err = now;
+      if (e === 'PostToolUseFailure' || (r && typeof r === 'object' && (r.is_error === true || r.interrupted === true))) { s.err = now; const tl = tlOf(s); tl.errs.push(now); if (tl.errs.length > 500) tl.errs.shift(); }
       break;
     }
     case 'Notification': {
@@ -237,7 +275,8 @@ function buildId() {
   try { return fs.readdirSync(PUB).map((f) => fs.statSync(path.join(PUB, f)).mtimeMs).join('-'); } catch { return ''; }
 }
 function snapshot() {
-  return JSON.stringify({ now: Date.now(), build: buildId(), sessions: [...sessions.values()] });
+  const now = Date.now();
+  return JSON.stringify({ now, build: buildId(), sessions: [...sessions.values()].map((s) => ({ ...s, tl: summary(s, now) })) });
 }
 let pending = null;
 function broadcast() {
@@ -265,7 +304,7 @@ setInterval(() => {
       }
     }
     if (!s.ending && !s.pid && now - s.lastAt > 3 * 3600e3) { s.ending = true; s.endAt = now; changed = true; }
-    if (s.ending && now - s.endAt > 7000) { sessions.delete(k); fileSets.delete(k); changed = true; }
+    if (s.ending && now - s.endAt > 7000) { sessions.delete(k); fileSets.delete(k); timelines.delete(k); changed = true; }
   }
   if (changed) broadcast();
   for (const res of clients) res.write(': ping\n\n');
