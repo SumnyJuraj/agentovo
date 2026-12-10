@@ -38,6 +38,7 @@ const eventFields = new Set([
 ]);
 const toolInputFields = new Set([
   'file_path',
+  'filePath',
   'notebook_path',
   'path',
   'pattern',

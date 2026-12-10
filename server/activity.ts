@@ -45,15 +45,30 @@ const bashLooks: [RegExp, Look][] = [
     /\b(pytest|jest|vitest|mocha|go test|cargo test|node --test|(npm|pnpm|yarn|bun)( run)? test|unittest|phpunit|rspec|ctest|playwright test)\b/,
     ['terminal', 'test'],
   ],
+  [/\bgit push\b|\bgh pr create\b/, ['terminal', 'push']],
   [program('git|gh'), ['terminal', 'git']],
   [
-    /\b(npm|pnpm|yarn|bun) (i|install|add|ci)\b|\bpip3? install\b|\buv (add|sync|pip)\b|\bcargo add\b|\bpoetry (add|install)\b/,
+    /\b(npm|pnpm|yarn|bun) (i|install|add|ci)\b|\bpip3? install\b|\buv (add|sync|pip)\b|\bcargo add\b|\bpoetry (add|install)\b|\bbrew install\b/,
     ['terminal', 'install'],
   ],
+  [
+    /\b(vercel|netlify|fly) deploy\b|\bkubectl (apply|rollout)\b|\bhelm (install|upgrade)\b|\bdocker push\b|\bterraform apply\b|\bdeploy\b/,
+    ['terminal', 'deploy'],
+  ],
+  [
+    /\b(eslint|prettier|ruff|black|flake8|mypy|pyright|basedpyright|clippy|rustfmt|gofmt|biome|stylelint)\b|\b(npm|pnpm|yarn) (run )?(lint|format)\b/,
+    ['terminal', 'lint'],
+  ],
   [/\b(build|make|tsc|webpack|gcc|cmake|compile)\b/, ['terminal', 'build']],
+  [/\b(psql|sqlite3|mysql|mongosh|redis-cli|prisma|alembic|duckdb)\b|\bmigrat/, ['terminal', 'db']],
   [program('curl|wget'), ['web', 'fetch']],
   [program('ls|cat|find|grep|rg|head|tail|tree'), ['searching', '']],
+  [/(^|&&|;|\|)\s*(python3?|node|deno|bun|ruby|java|uv run|go run|cargo run|\.\/)/, ['terminal', 'script']],
 ];
+
+// Prose an agent edits, and files it looks at rather than reads.
+const docFile = /\.(md|mdx|txt|rst|tex|adoc|org)$/i;
+const imageFile = /\.(png|jpe?g|gif|webp|svg|bmp|ico|pdf)$/i;
 
 export function toolActivity(name: string, input: Record<string, unknown>, now: number): Activity {
   const [kind, variant] = toolLook(name, input);
@@ -66,6 +81,9 @@ function toolLook(name: string, input: Record<string, unknown>): Look {
     return bashLooks.find(([pattern]) => pattern.test(command))?.[1] ?? ['terminal', 'run'];
   }
   if (name.startsWith('mcp__')) return ['magic', ''];
+  const file = text(input.file_path);
+  if ((name === 'Edit' || name === 'MultiEdit' || name === 'Write') && docFile.test(file)) return ['coding', 'docs'];
+  if (name === 'Read' && imageFile.test(file)) return ['reading', 'image'];
   return toolLooks.get(name) ?? ['thinking', ''];
 }
 
@@ -76,7 +94,7 @@ function toolDetail(name: string, input: Record<string, unknown>): string {
   if (name === 'WebFetch') return URL.parse(text(input.url))?.host ?? '';
   if (name === 'Agent' || name === 'Task') return line(text(input.description));
   if (name.startsWith('mcp__')) return name.split('__')[1] ?? '';
-  const file = text(input.file_path) || text(input.notebook_path);
+  const file = text(input.file_path) || text(input.notebook_path) || text(input.filePath);
   return file.split(/[\\/]/).pop() ?? '';
 }
 
