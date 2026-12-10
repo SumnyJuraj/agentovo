@@ -1,0 +1,11 @@
+{
+  "name": "agentovo",
+  "owner": { "name": "Agentovo" },
+  "plugins": [
+    {
+      "name": "agentovo",
+      "source": "./plugin",
+      "description": "Sends Claude Code hook events to the local Agentovo village."
+    }
+  ]
+}
