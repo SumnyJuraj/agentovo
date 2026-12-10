@@ -1,7 +1,7 @@
 import { hsl } from './color.ts';
-import { makeRock, type Rock } from './island.ts';
 import { M, N } from './iso.ts';
 import { hash, rng, TAU } from './math.ts';
+import { makeRock, type Rock } from './underside.ts';
 
 export type Palette = {
   wallL: string;
@@ -50,7 +50,6 @@ export function makeDecor(key: string): Decor {
     const y = front ? N + 0.1 + rand() * (M - 0.2) : -M + rand() * (N + 2 * M);
     return { x, y, c: FLOWER_COLORS[Math.floor(rand() * 5)] ?? '#ffffff', tuft: rand() < 0.45 };
   });
-  const rock = makeRock(rand);
   const codeLines = Array.from(
     { length: 16 },
     (): CodeLine => [4 + rand() * 14, rand() * 6, hsl(rand() * 360, 70, 72)],
@@ -68,7 +67,7 @@ export function makeDecor(key: string): Decor {
     books,
     flowers,
     codeLines,
-    rock,
+    rock: makeRock(rng(h)),
     phase: rand() * TAU,
   };
 }

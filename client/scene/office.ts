@@ -8,12 +8,13 @@ import { drawFlyer, FLYER_END } from './flyer.ts';
 import { furniture } from './furniture.ts';
 import { glow } from './glow.ts';
 import { drawHelperMarks, helperItems } from './helpers.ts';
-import { drawIsland, drawIslandEdge, drawIslandGlow, drawRoots, LANTERNS } from './island.ts';
+import { drawIsland, drawIslandEdge, drawIslandGlow, LANTERNS } from './island.ts';
 import { type Ctx, N, P, path, WH } from './iso.ts';
 import { clamp } from './math.ts';
 import { drawParticles, emitters } from './particles.ts';
 import { drawFloor, drawRuneCircle, drawWalls, drawWallsLive } from './room.ts';
 import type { Sky } from './sky.ts';
+import { drawUndersideLive } from './underside.ts';
 
 // One frame's clock. `t` and `dt` in seconds, `now` in client ms, `wall` is Date.now() for wire times.
 // `cacheSky` is the sky rounded to the step at which cached layers are redrawn; `cacheKey` names that step.
@@ -91,7 +92,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   const portal = a.kind === 'magic' ? 1 : 0.1;
 
   drawIslandGlow(g, night);
-  drawRoots(g, r.decor.rock, t);
+  drawUndersideLive(g, r.decor.rock, t, night);
   if (built) blit(g, built.back, cachePx);
   else drawBack(g, r, f.sky);
   drawRuneCircle(g, t, clamp((a.kind === 'summon' ? 1 : 0) + (o.helpers.length > 0 ? 0.7 : 0), 0, 1));
