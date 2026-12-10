@@ -3,6 +3,7 @@
 Každý terminál, v ktorom beží `claude`, je jeden **lietajúci ostrov s kanceláriou**. V nej býva **Claude** – presne ten oranžový pixelový tvor z úvodnej obrazovky Claude Code (`▐▛███▜▌`) – a predvádza, čo agent práve robí. Čím schopnejší model, tým drsnejšie vyzerá.
 
 ## Obsah
+
 - [Ako to funguje](#ako-to-funguje)
 - [Claude podľa modelu](#claude-podľa-modelu)
 - [Reasoning (effort)](#reasoning-effort)
@@ -26,11 +27,11 @@ Každý terminál, v ktorom beží `claude`, je jeden **lietajúci ostrov s kanc
 
 Model sa zisťuje z transcriptu session, takže zmenu cez `/model` uvidíš hneď pri ďalšom kroku. Na tabuľke nad ostrovom je odznak modelu.
 
-| Model | Vzhľad |
-|---|---|
-| 🌱 **Haiku** | menší Claude, klíček na hlave, ružové líčka, padajú z neho kvietky |
-| 🧡 **Sonnet** | klasický Claude presne ako v termináli |
-| 🕶️ **Opus** | väčší, pixelové slnečné okuliare, tmavý plášť, žeravá aura |
+| Model                 | Vzhľad                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| 🌱 **Haiku**          | menší Claude, klíček na hlave, ružové líčka, padajú z neho kvietky                           |
+| 🧡 **Sonnet**         | klasický Claude presne ako v termináli                                                       |
+| 🕶️ **Opus**           | väčší, pixelové slnečné okuliare, tmavý plášť, žeravá aura                                   |
 | 🔥 **Fable / Mythos** | najväčší, levituje, žiariace oči, ohnivá koruna, plášť so zlatým lemom, kruh rún, sála iskry |
 
 Postavička je voxelová (pixely s hĺbkou), pri chôdzi strieda nožičky a ručičkami robí to, čo práve treba: píše, máva, drží lupu, kladivo či čaj.
@@ -50,25 +51,25 @@ Postavička je voxelová (pixely s hĺbkou), pri chôdzi strieda nožičky a ru�
 
 ## Čo agenti robia
 
-| Činnosť | Nástroje / udalosti | Čo uvidíš |
-|---|---|---|
-| ✏️ **Programuje** | Edit, Write, NotebookEdit | sedí za počítačom, na monitore beží kód, letia znaky `{ } => </>` |
-| 📖 **Číta** | Read, LSP | pri knižnici s otvorenou knihou a okuliarmi |
-| 🔎 **Hľadá** | Grep, Glob, ToolSearch | pri knižnici s lupou |
-| 🔭 **Research** | WebSearch | okuliare, pozerá ďalekohľadom z okna |
-| 🌐 **Číta web** | WebFetch, `curl` | točí glóbusom |
-| ⚙️ **Dielňa** | Bash | parný stroj, para, iskry od kladiva |
-| 🧪 / 🌿 / 📦 / 🔨 | testy / git / inštalácia / build | bublajúce banky / strom vetiev / bedne / kladivo |
-| 📋 **Plánuje** | TodoWrite, Task*, plan mode | píše kriedou na tabuľu **skutočné úlohy** s fajkami a progressom |
-| 🔮 **Kúzli** | MCP nástroje, Skill | mávne prútikom pred magickým portálom |
-| 🕊️ **Posiela správu** | SendMessage | holubica odletí z okna |
-| 🧚 **Pomocníci** | Task / Agent | svieti runový kruh, okolo lietajú víly (počet = bežiaci subagenti) |
-| 🔔 **Čaká na teba** | AskUserQuestion, povolenia, schválenie plánu | máva, nad hlavou výkričník, karta pulzuje, mačka sa zobudí, v hlavičke `🔔 N čaká na teba` a systémová notifikácia |
-| 💌 **Dostal úlohu** | UserPromptSubmit | holubica prinesie list, agent ho číta |
-| 💭 **Premýšľa** | medzi krokmi | stojí na koberci s bublinou `…` |
-| 🧹 **Upratuje pamäť** | PreCompact | zametá, lietajú papieriky |
-| ☕ **Oddychuje** | Stop | sedí v kresle s čajom, po 40 s zaspí (`z z z`) |
-| 👋 / 🌙 | SessionStart / SessionEnd | ostrov vyplává zdola / agent odíde a ostrov zmizne |
+| Činnosť               | Nástroje / udalosti                          | Čo uvidíš                                                                                                          |
+| --------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| ✏️ **Programuje**     | Edit, Write, NotebookEdit                    | sedí za počítačom, na monitore beží kód, letia znaky `{ } => </>`                                                  |
+| 📖 **Číta**           | Read, LSP                                    | pri knižnici s otvorenou knihou a okuliarmi                                                                        |
+| 🔎 **Hľadá**          | Grep, Glob, ToolSearch                       | pri knižnici s lupou                                                                                               |
+| 🔭 **Research**       | WebSearch                                    | okuliare, pozerá ďalekohľadom z okna                                                                               |
+| 🌐 **Číta web**       | WebFetch, `curl`                             | točí glóbusom                                                                                                      |
+| ⚙️ **Dielňa**         | Bash                                         | parný stroj, para, iskry od kladiva                                                                                |
+| 🧪 / 🌿 / 📦 / 🔨     | testy / git / inštalácia / build             | bublajúce banky / strom vetiev / bedne / kladivo                                                                   |
+| 📋 **Plánuje**        | TodoWrite, Task*, plan mode                  | píše kriedou na tabuľu **skutočné úlohy** s fajkami a progressom                                                   |
+| 🔮 **Kúzli**          | MCP nástroje, Skill                          | mávne prútikom pred magickým portálom                                                                              |
+| 🕊️ **Posiela správu** | SendMessage                                  | holubica odletí z okna                                                                                             |
+| 🧚 **Pomocníci**      | Task / Agent                                 | svieti runový kruh, okolo lietajú víly (počet = bežiaci subagenti)                                                 |
+| 🔔 **Čaká na teba**   | AskUserQuestion, povolenia, schválenie plánu | máva, nad hlavou výkričník, karta pulzuje, mačka sa zobudí, v hlavičke `🔔 N čaká na teba` a systémová notifikácia |
+| 💌 **Dostal úlohu**   | UserPromptSubmit                             | holubica prinesie list, agent ho číta                                                                              |
+| 💭 **Premýšľa**       | medzi krokmi                                 | stojí na koberci s bublinou `…`                                                                                    |
+| 🧹 **Upratuje pamäť** | PreCompact                                   | zametá, lietajú papieriky                                                                                          |
+| ☕ **Oddychuje**      | Stop                                         | sedí v kresle s čajom, po 40 s zaspí (`z z z`)                                                                     |
+| 👋 / 🌙               | SessionStart / SessionEnd                    | ostrov vyplává zdola / agent odíde a ostrov zmizne                                                                 |
 
 Na karte pod ostrovom je aktuálna činnosť, detail (súbor, dopyt, príkaz), čas behu, počet nástrojov a súborov, úlohy a krátka história.
 

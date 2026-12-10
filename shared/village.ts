@@ -1,0 +1,44 @@
+// Wire types of the village snapshot that the server sends over SSE.
+
+export type ActivityKind =
+  | 'arrive'
+  | 'idle'
+  | 'thinking'
+  | 'coding'
+  | 'reading'
+  | 'searching'
+  | 'web'
+  | 'terminal'
+  | 'planning'
+  | 'magic'
+  | 'mail'
+  | 'summon'
+  | 'asking'
+  | 'compact'
+  | 'leave';
+
+export type Activity = { kind: ActivityKind; variant: string; detail: string; since: number };
+
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export type Todo = { text: string; status: 'pending' | 'in_progress' | 'completed' };
+
+export type Helper = { id: string; type: string; activity: Activity; errorAt: number };
+
+export type Office = {
+  key: string;
+  name: string;
+  cwd: string;
+  desktop: boolean;
+  startedAt: number;
+  model: string;
+  effort: Effort | null;
+  activity: Activity;
+  errorAt: number;
+  todos: Todo[];
+  helpers: Helper[];
+  history: Activity[];
+  leaving: boolean;
+};
+
+export type Village = { now: number; offices: Office[] };
