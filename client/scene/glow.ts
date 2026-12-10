@@ -29,11 +29,18 @@ export function glow(g: Ctx, x: number, y: number, r: number, color: string, a: 
   g.globalAlpha = prev;
 }
 
+// Runs `draw` in additive `'lighter'` composite mode.
+export function withLighter(g: Ctx, draw: () => void): void {
+  const prev = g.globalCompositeOperation;
+  if (prev !== 'lighter') g.globalCompositeOperation = 'lighter';
+  draw();
+  if (prev !== 'lighter') g.globalCompositeOperation = prev;
+}
+
 // Additive glow, for lights over the scene.
 export function addGlow(g: Ctx, x: number, y: number, r: number, color: string, a: number): void {
-  g.globalCompositeOperation = 'lighter';
-  glow(g, x, y, r, color, a);
-  g.globalCompositeOperation = 'source-over';
+  if (a <= 0.01) return;
+  withLighter(g, () => glow(g, x, y, r, color, a));
 }
 
 // A four-point sparkle.

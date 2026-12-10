@@ -44,7 +44,7 @@ export type HelperSprite = Walker & {
 export const HELPER_FADE_MS = 500;
 
 // Cached drawings of the parts of an office that do not move; the scene fills them.
-export type Layers = { back: OffscreenCanvas; front: OffscreenCanvas };
+export type Layers = { back: OffscreenCanvas; front: OffscreenCanvas; px: number };
 
 // What the client keeps per office beside the wire `Office`: the character's walk, effects and caches.
 export type Room = Walker & {

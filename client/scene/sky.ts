@@ -1,6 +1,6 @@
 import { drawCloudWord } from './cloud-word.ts';
 import { mix, rgba } from './color.ts';
-import { glow } from './glow.ts';
+import { glow, withLighter } from './glow.ts';
 import { rng, TAU } from './math.ts';
 import { drawSkyEvent } from './sky-events.ts';
 
@@ -92,7 +92,7 @@ function skyGradient(g: CanvasRenderingContext2D, h: number, [c0, c1, c2]: SkyCo
   return grad;
 }
 
-export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: number, sky: Sky): void {
+export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: number, sky: Sky, light = false): void {
   const { hour, night } = sky;
   const c1 = sky.colors[1];
   g.fillStyle = skyGradient(g, h, sky.colors);
@@ -163,16 +163,18 @@ export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: nu
   }
 
   // Fireflies, brighter at night.
-  g.globalCompositeOperation = 'lighter';
-  for (const f of FLIES) {
-    const x = (f.x + Math.sin(t * 0.13 + f.p) * 0.03) * w;
-    const y = (f.y + Math.cos(t * 0.17 + f.q) * 0.03) * h;
-    const a = (0.12 + 0.6 * night) * (0.5 + 0.5 * Math.sin(t * 2.4 + f.p * 3));
-    glow(g, x, y, 9, '#fff2a0', a * 0.8);
-    g.fillStyle = `rgba(255,250,200,${a})`;
-    g.fillRect(x - 1, y - 1, 2, 2);
+  if (!light) {
+    withLighter(g, () => {
+      for (const f of FLIES) {
+        const x = (f.x + Math.sin(t * 0.13 + f.p) * 0.03) * w;
+        const y = (f.y + Math.cos(t * 0.17 + f.q) * 0.03) * h;
+        const a = (0.12 + 0.6 * night) * (0.5 + 0.5 * Math.sin(t * 2.4 + f.p * 3));
+        glow(g, x, y, 9, '#fff2a0', a * 0.8);
+        g.fillStyle = `rgba(255,250,200,${a})`;
+        g.fillRect(x - 1, y - 1, 2, 2);
+      }
+    });
   }
-  g.globalCompositeOperation = 'source-over';
 }
 
 function drawClouds(g: CanvasRenderingContext2D, layer: CloudLayer, t: number, w: number, h: number, night: number) {

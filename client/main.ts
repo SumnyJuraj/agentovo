@@ -1,7 +1,7 @@
 import type { Office, Village } from '../shared/village.ts';
 import { aim, createCamera, OVERVIEW, progress, type View, viewAt } from './camera.ts';
 import { createDemo, tickDemo } from './demo.ts';
-import { groupHouses } from './houses.ts';
+import { groupHouses, type House } from './houses.ts';
 import { type Connection, createHud, type Focus, type Placement } from './hud.ts';
 import { grid, HEADER, ROOM, row, type Spot, villageBox } from './layout.ts';
 import { arrange, loadOrder, moveTo, saveOrder } from './order.ts';
@@ -27,6 +27,12 @@ const ctx = canvas.getContext('2d');
 if (!ctx) throw new Error('2d context unavailable');
 const g = ctx;
 
+let houses: House[] = [];
+let housesDirty = true;
+let layoutDirty = true;
+let orderDirty = true;
+let orderedRooms: Room[] = [];
+
 let width = 0;
 let height = 0;
 let dpr = 1;
@@ -40,6 +46,7 @@ function resize(): void {
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
   panelWidth = panel.offsetWidth;
+  layoutDirty = true;
 }
 addEventListener('resize', resize);
 resize();
@@ -60,8 +67,19 @@ const hud = createHud(startDemo);
 const settings = createSettings();
 const audio = createSound();
 
+grouping.onChange(() => {
+  housesDirty = true;
+});
+idleHouses.onChange(() => {
+  layoutDirty = true;
+});
+lightMode.onChange(() => {
+  resize();
+});
+
 function startDemo(): void {
   demo = createDemo(Date.now());
+  housesDirty = true;
   refreshHud();
 }
 
@@ -73,7 +91,12 @@ function refreshHud(): void {
 
 // Glides the camera into the room of `key`, or out to the village for null.
 function focus(key: string | null): void {
+  const prev = cam.key;
   aim(cam, key, view, frameNow);
+  if (cam.key !== prev) {
+    layoutDirty = true;
+    orderDirty = true;
+  }
   refreshHud();
 }
 
@@ -110,14 +133,16 @@ function connect(): void {
     const village: Village = JSON.parse(e.data);
     serverOffices = village.offices;
     received = true;
+    housesDirty = true;
     notify(serverOffices);
     refreshHud();
   };
 }
 
-// This frame's layout: big islands in the grid, resting ones in the idle row or hidden, each with its target spot.
+// Cached layout: big islands in the grid, resting ones in the idle row or hidden, each with its target spot.
 let gridKeys: string[] = [];
 let rowKeys: string[] = [];
+let rowSet = new Set<string>();
 let hidden = new Set<string>();
 const targets = new Map<string, Spot>();
 
@@ -138,6 +163,7 @@ function layOut(): void {
   const resting = mode === 'show' ? [] : sorted.filter((r) => isResting(r) && !(mode === 'hide' && r.key === cam.key));
   gridKeys = sorted.filter((r) => !resting.includes(r)).map((r) => r.key);
   rowKeys = mode === 'row' ? resting.map((r) => r.key) : [];
+  rowSet = new Set(rowKeys);
   hidden = new Set(mode === 'hide' ? resting.map((r) => r.key) : []);
   for (const key of hidden) {
     const r = rooms.get(key);
@@ -158,6 +184,8 @@ function layOut(): void {
     gridBox = { ...box, h: tray.top - box.y };
   }
   assign(gridKeys, grid(gridKeys.length, gridBox));
+  layoutDirty = false;
+  orderDirty = true;
 }
 
 // Islands glide to their places at this rate per second.
@@ -187,15 +215,22 @@ function glide(dt: number): void {
 
 // Islands in drawing order: the zoomed room and a dragged island on top.
 function drawOrder(): Room[] {
-  const list = order.flatMap((k) => (hidden.has(k) ? [] : (rooms.get(k) ?? [])));
-  const top = (r: Room) => (r.key === press?.key && press.moved ? 2 : r.key === cam.key ? 1 : 0);
-  return list.sort((a, b) => top(a) - top(b));
+  if (orderDirty) {
+    const list = order.flatMap((k) => (hidden.has(k) ? [] : (rooms.get(k) ?? [])));
+    const top = (r: Room) => (r.key === press?.key && press.moved ? 2 : r.key === cam.key ? 1 : 0);
+    orderedRooms = list.sort((a, b) => top(a) - top(b));
+    orderDirty = false;
+  }
+  return orderedRooms;
 }
 
 // The island under a point on the screen, topmost first.
 function hit(x: number, y: number): Room | null {
   const [wx, wy] = toWorld(x, y);
-  for (const r of drawOrder().reverse()) {
+  const list = drawOrder();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const r = list[i];
+    if (!r) continue;
     const p = r.spot;
     if (!p || r.gone) continue;
     const lx = (wx - p.x) / p.s;
@@ -226,7 +261,10 @@ canvas.addEventListener('pointermove', (e) => {
   const draggable = cam.key === null && view.zoomed === 0 && gridKeys.includes(press.key);
   if (!draggable) return;
   if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_START_PX) return;
-  press.moved = true;
+  if (!press.moved) {
+    press.moved = true;
+    orderDirty = true;
+  }
   press.x = e.clientX;
   press.y = e.clientY;
   canvas.style.cursor = 'grabbing';
@@ -239,7 +277,11 @@ canvas.addEventListener('pointermove', (e) => {
     const d = Math.hypot(wx - t.x, wy - (t.y + ROOM.cy * t.s));
     if (d < bestDist) [best, bestDist] = [i, d];
   }
-  order = moveTo(order, gridKeys, press.key, best);
+  const next = moveTo(order, gridKeys, press.key, best);
+  if (next.some((k, i) => k !== order[i])) {
+    order = next;
+    layoutDirty = true;
+  }
 });
 
 canvas.addEventListener('pointerup', (e) => {
@@ -247,6 +289,7 @@ canvas.addEventListener('pointerup', (e) => {
   press = null;
   canvas.style.cursor = '';
   if (was?.moved) {
+    orderDirty = true;
     if (!demo) saveOrder(order);
     return;
   }
@@ -255,6 +298,7 @@ canvas.addEventListener('pointerup', (e) => {
 });
 
 canvas.addEventListener('pointercancel', () => {
+  if (press?.moved) orderDirty = true;
   press = null;
 });
 
@@ -296,9 +340,15 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
+function hasFadingRooms(): boolean {
+  for (const r of rooms.values()) if (r.gone) return true;
+  return false;
+}
+
 function frame(now: number): void {
   if (document.hidden) return;
-  if (lightMode.value === 'on' && now - last < 1000 / 30) {
+  const isLight = lightMode.value === 'on';
+  if (isLight && now - last < 1000 / 30) {
     requestAnimationFrame(frame);
     return;
   }
@@ -313,6 +363,39 @@ function frame(now: number): void {
   const step = Math.floor(hour * CACHE_STEPS_PER_HOUR);
   const sky = skyAt(hour);
   light.night = sky.night;
+
+  if (demo) {
+    const next = tickDemo(demo, wall);
+    if (next !== demo) {
+      demo = next;
+      housesDirty = true;
+      refreshHud();
+    }
+  }
+  audio.update(offices(), sky.night, sound.value === 'on');
+  if (housesDirty) {
+    houses = groupHouses(offices(), grouping.value === 'project');
+    housesDirty = false;
+    syncRooms(rooms, houses, now);
+    layoutDirty = true;
+  } else if (hasFadingRooms()) {
+    const prevSize = rooms.size;
+    syncRooms(rooms, houses, now);
+    if (rooms.size !== prevSize) layoutDirty = true;
+  }
+  for (const r of rooms.values()) {
+    const resting = isResting(r);
+    updateRoom(r, dt, now, wall);
+    if (isResting(r) !== resting) layoutDirty = true;
+  }
+  const zoomed = cam.key ? rooms.get(cam.key) : undefined;
+  if (cam.key && (!zoomed || zoomed.gone)) focus(null);
+  if (layoutDirty) layOut();
+  glide(dt);
+  const area = { x: 0, y: HEADER, w: width - panelWidth - 24, h: height - HEADER };
+  view = viewAt(cam, now, (key) => rooms.get(key)?.spot ?? undefined, area);
+  const e = progress(cam, now);
+  const gliding = (cam.key !== null || cam.fromKey !== null) && e < 1;
   const f: Frame = {
     t,
     dt,
@@ -322,28 +405,12 @@ function frame(now: number): void {
     sky,
     cacheSky: skyAt(step / CACHE_STEPS_PER_HOUR),
     cacheKey: String(step),
+    gliding,
+    light: isLight,
   };
 
-  if (demo) {
-    const next = tickDemo(demo, wall);
-    if (next !== demo) {
-      demo = next;
-      refreshHud();
-    }
-  }
-  audio.update(offices(), sky.night, sound.value === 'on');
-  syncRooms(rooms, groupHouses(offices(), grouping.value === 'project'), now);
-  for (const r of rooms.values()) updateRoom(r, dt, now, wall);
-  const zoomed = cam.key ? rooms.get(cam.key) : undefined;
-  if (cam.key && (!zoomed || zoomed.gone)) focus(null);
-  layOut();
-  glide(dt);
-  const area = { x: 0, y: HEADER, w: width - panelWidth - 24, h: height - HEADER };
-  view = viewAt(cam, now, (key) => rooms.get(key)?.spot ?? undefined, area);
-  const e = progress(cam, now);
-
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawSky(g, t, width, height, sky);
+  drawSky(g, t, width, height, sky, isLight);
 
   const placements: Placement[] = [];
   for (const r of drawOrder()) {
@@ -365,7 +432,7 @@ function frame(now: number): void {
     g.scale(s, s);
     drawOffice(g, r, f, s * dpr);
     g.restore();
-    const small = rowKeys.includes(r.key);
+    const small = rowSet.has(r.key);
     const quiet = r.act.kind === 'idle' || r.act.kind === 'leave';
     placements.push({
       office: r.office,

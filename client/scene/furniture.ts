@@ -10,7 +10,7 @@ export type Item = [number, () => void];
 
 // `detail` and `age` (seconds) are the activity's detail and time since it began, `failed` tells that its tool
 // just failed, `asleep` that the character sleeps in the bed with the screens off.
-type Scene = {
+export type Scene = {
   g: Ctx;
   t: number;
   act: Pick<Activity, 'kind' | 'variant'>;
@@ -485,41 +485,65 @@ function cat({ g, t, act }: Scene): void {
   g.lineCap = 'butt';
 }
 
-// The furniture that moves or can stand in front of the character, with depths for sorting.
-export function furniture(s: Scene): Item[] {
-  const { g, decor } = s;
+function armchairBack({ g, decor }: Scene): void {
   const { arm } = decor.pal;
-  const items: Item[] = [
-    [2.1, () => bookshelf(s)],
-    [7.3, () => pottedPlant(s)],
-    [6.0, () => desk(s)],
-    [CHAIR.x + CHAIR.y, () => chairSeat(s)],
-    [CHAIR.x + CHAIR.y + 0.1, () => chairBack(s)],
-    [9.1, () => aquarium(s)],
-    [2.9, () => globe(s)],
-    [4.6, () => telescope(s)],
-    [
-      13.7,
-      () => {
-        box(g, 7.05, 6.0, 16, 1.15, 0.28, 32, arm);
-        box(g, 7.0, 6.1, 16, 0.22, 1.15, 12, arm);
-      },
-    ],
-    [
-      13.9,
-      () => {
-        box(g, 7.05, 6.1, 0, 1.15, 1.15, 16, dk(arm, 0.1));
-        box(g, 7.2, 6.3, 16, 0.85, 0.95, 4, lt(arm, 0.2));
-      },
-    ],
-    [14.8, () => box(g, 8.0, 6.1, 16, 0.22, 1.15, 12, arm)],
-    [13.6, () => sideTable(s)],
-    [13.2, () => easel(s)],
-    [16.4, () => bedFrame(s)],
-    [18.0, () => duvet(s)],
-    [18.6, () => box(g, 7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35')],
-    [11.3, () => cat(s)],
-  ];
-  if (s.act.kind === 'terminal' && s.act.variant === 'install') items.push([11.6, () => crates(s)]);
-  return items;
+  box(g, 7.05, 6.0, 16, 1.15, 0.28, 32, arm);
+  box(g, 7.0, 6.1, 16, 0.22, 1.15, 12, arm);
+}
+
+function armchairBase({ g, decor }: Scene): void {
+  const { arm } = decor.pal;
+  box(g, 7.05, 6.1, 0, 1.15, 1.15, 16, dk(arm, 0.1));
+  box(g, 7.2, 6.3, 16, 0.85, 0.95, 4, lt(arm, 0.2));
+}
+
+function armchairFront({ g, decor }: Scene): void {
+  box(g, 8.0, 6.1, 16, 0.22, 1.15, 12, decor.pal.arm);
+}
+
+function bedFoot({ g }: Scene): void {
+  box(g, 7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35');
+}
+
+type Piece = readonly [depth: number, draw: (s: Scene) => void, show?: (s: Scene) => boolean];
+
+const PIECES: Piece[] = [
+  [2.1, bookshelf],
+  [2.9, globe],
+  [4.6, telescope],
+  [6.0, desk],
+  [CHAIR.x + CHAIR.y, chairSeat],
+  [CHAIR.x + CHAIR.y + 0.1, chairBack],
+  [7.3, pottedPlant],
+  [9.1, aquarium],
+  [11.3, cat],
+  [11.6, crates, (s) => s.act.kind === 'terminal' && s.act.variant === 'install'],
+  [13.2, easel],
+  [13.6, sideTable],
+  [13.7, armchairBack],
+  [13.9, armchairBase],
+  [14.8, armchairFront],
+  [16.4, bedFrame],
+  [18.0, duvet],
+  [18.6, bedFoot],
+];
+PIECES.sort((a, b) => a[0] - b[0]);
+
+// Draws furniture and depth-sorted actors in one merge pass, placing furniture before actors at equal depth.
+export function drawFurniture(s: Scene, actors: Item[]): void {
+  if (actors.length > 1) actors.sort((a, b) => a[0] - b[0]);
+  let ai = 0;
+  for (const [depth, draw, show] of PIECES) {
+    while (ai < actors.length) {
+      const actor = actors[ai];
+      if (!actor || actor[0] >= depth) break;
+      actor[1]();
+      ai++;
+    }
+    if (!show || show(s)) draw(s);
+  }
+  while (ai < actors.length) {
+    actors[ai]?.[1]();
+    ai++;
+  }
 }

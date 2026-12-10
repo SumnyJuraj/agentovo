@@ -36,21 +36,35 @@ function every(fx: Fx, key: string, dt: number, interval: number): boolean {
   return acc >= interval;
 }
 
-export function drawParticles(g: Ctx, fx: Fx, dt: number): void {
+function particleAlpha(p: Live): [number, number] {
+  const k = p.age / p.life;
+  return [k, k < 0.15 ? k / 0.15 : 1 - ((k - 0.15) / 0.85) ** 2];
+}
+
+// Advances all particles in `fx`, removing expired ones and sparks when `sparks` is false.
+export function stepParticles(fx: Fx, dt: number, sparks: boolean): void {
   const ps = fx.particles;
   for (let i = ps.length - 1; i >= 0; i--) {
     const p = ps[i];
     if (!p) continue;
     p.age += dt;
-    if (p.age >= p.life) {
+    if (p.age >= p.life || (!sparks && p.type === 'spark')) {
       ps.splice(i, 1);
       continue;
     }
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     p.vy += p.grav * dt;
-    const k = p.age / p.life;
-    const a = k < 0.15 ? k / 0.15 : 1 - ((k - 0.15) / 0.85) ** 2;
+  }
+}
+
+// Draws non-additive particles in source-over mode.
+export function drawParticles(g: Ctx, fx: Fx): void {
+  const ps = fx.particles;
+  for (let i = ps.length - 1; i >= 0; i--) {
+    const p = ps[i];
+    if (!p || p.type === 'spark') continue;
+    const [k, a] = particleAlpha(p);
     switch (p.type) {
       case 'text':
         g.font = `600 ${p.size}px ${SANS}`;
@@ -63,12 +77,6 @@ export function drawParticles(g: Ctx, fx: Fx, dt: number): void {
         g.beginPath();
         g.arc(p.x, p.y, p.size * (0.6 + k * 1.2), 0, TAU);
         g.fill();
-        break;
-      case 'spark':
-        g.globalCompositeOperation = 'lighter';
-        glow(g, p.x, p.y, p.size * 2.4, p.color, a * 0.5);
-        star4(g, p.x, p.y, p.size * (1 - k * 0.5), p.color, a);
-        g.globalCompositeOperation = 'source-over';
         break;
       case 'bubble':
         g.strokeStyle = rgba(p.color, a);
@@ -86,6 +94,18 @@ export function drawParticles(g: Ctx, fx: Fx, dt: number): void {
         g.restore();
         break;
     }
+  }
+}
+
+// Draws additive spark particles; caller sets the `'lighter'` composite mode.
+export function drawSparks(g: Ctx, fx: Fx): void {
+  const ps = fx.particles;
+  for (let i = ps.length - 1; i >= 0; i--) {
+    const p = ps[i];
+    if (p?.type !== 'spark') continue;
+    const [k, a] = particleAlpha(p);
+    glow(g, p.x, p.y, p.size * 2.4, p.color, a * 0.5);
+    star4(g, p.x, p.y, p.size * (1 - k * 0.5), p.color, a);
   }
 }
 
@@ -112,12 +132,13 @@ export type Emitter = {
   face: number;
   asleep: boolean;
   tier: number;
+  sparks: boolean;
 };
 
 // Effects per model look and per activity. (hx, hy) is the middle of the character's body.
 export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number): void {
   const r = Math.random;
-  if (e.tier >= 4 && every(fx, 'ember', dt, 0.09)) {
+  if (e.sparks && e.tier >= 4 && every(fx, 'ember', dt, 0.09)) {
     const color = r() < 0.6 ? '#ffb347' : '#ff6a2a';
     emit(fx, {
       type: 'spark',
@@ -130,7 +151,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color,
     });
   }
-  if (e.tier === 3 && every(fx, 'ember', dt, 0.4)) {
+  if (e.sparks && e.tier === 3 && every(fx, 'ember', dt, 0.4)) {
     emit(fx, { type: 'spark', x: hx + (r() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   }
   if (e.act.kind === 'idle' && e.act.variant === 'celebrate' && every(fx, 'confetti', dt, 0.05)) {
@@ -176,33 +197,37 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color: hsl(r() * 360, 75, 72),
     });
   }
-  if (kind === 'reading' && variant === 'image' && every(fx, 'view', dt, 0.3)) {
-    const [ex, ey] = P(9.3, 3.75, 34);
-    emit(fx, {
-      type: 'spark',
-      x: ex + (r() - 0.5) * 16,
-      y: ey - r() * 16,
-      vy: -10,
-      life: 1.2,
-      size: 1.8,
-      color: hsl(r() * 360, 80, 75),
-    });
+  if (kind === 'reading' && variant === 'image') {
+    if (e.sparks && every(fx, 'view', dt, 0.3)) {
+      const [ex, ey] = P(9.3, 3.75, 34);
+      emit(fx, {
+        type: 'spark',
+        x: ex + (r() - 0.5) * 16,
+        y: ey - r() * 16,
+        vy: -10,
+        life: 1.2,
+        size: 1.8,
+        color: hsl(r() * 360, 80, 75),
+      });
+    }
   } else if ((kind === 'reading' || kind === 'searching') && every(fx, 'read', dt, 0.45)) {
     const search = kind === 'searching';
-    const text = pick([...'abcxyz?']) ?? '?';
-    emit(fx, {
-      type: search ? 'spark' : 'text',
-      text,
-      x: hx + (r() - 0.5) * 20,
-      y: hy + 10,
-      vx: (r() - 0.5) * 6,
-      vy: -14,
-      life: 1.6,
-      size: search ? 2.2 : 6,
-      color: search ? '#fff3a0' : '#8a6c9a',
-    });
+    if (!search || e.sparks) {
+      const text = pick([...'abcxyz?']) ?? '?';
+      emit(fx, {
+        type: search ? 'spark' : 'text',
+        text,
+        x: hx + (r() - 0.5) * 20,
+        y: hy + 10,
+        vx: (r() - 0.5) * 6,
+        vy: -14,
+        life: 1.6,
+        size: search ? 2.2 : 6,
+        color: search ? '#fff3a0' : '#8a6c9a',
+      });
+    }
   }
-  if (kind === 'web' && every(fx, 'web', dt, 0.35)) {
+  if (e.sparks && kind === 'web' && every(fx, 'web', dt, 0.35)) {
     const [bx, by] = variant === 'fetch' ? P(2.42, 0.92, 52) : P(4.35, 0.6, 76);
     const color = r() < 0.5 ? '#bfe3ff' : '#fff3a0';
     emit(fx, {
@@ -245,7 +270,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color: '#ffffff',
     });
   }
-  if (kind === 'magic' && every(fx, 'magic', dt, 0.12)) {
+  if (e.sparks && kind === 'magic' && every(fx, 'magic', dt, 0.12)) {
     const [px, py] = P(9.1, 0, 42);
     const ang = r() * TAU;
     const color = r() < 0.5 ? '#d7b8ff' : '#9ff3ee';
@@ -260,7 +285,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color,
     });
   }
-  if (kind === 'summon' && every(fx, 'summon', dt, 0.15)) {
+  if (e.sparks && kind === 'summon' && every(fx, 'summon', dt, 0.15)) {
     const ang = r() * TAU;
     const [cx, cy] = P(5 + Math.cos(ang) * 1.75, 5.4 + Math.sin(ang) * 1.75);
     emit(fx, { type: 'spark', x: cx, y: cy, vy: -20 - r() * 10, life: 1.5, size: 1.6, color: '#d7b8ff' });
@@ -303,7 +328,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       });
     }
   }
-  if (kind === 'thinking' && every(fx, 'think', dt, 0.28)) {
+  if (e.sparks && kind === 'thinking' && every(fx, 'think', dt, 0.28)) {
     const ang = r() * TAU;
     emit(fx, {
       type: 'spark',

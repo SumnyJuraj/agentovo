@@ -1,10 +1,17 @@
 type Rgb = [number, number, number];
 
+const rgbCache = new Map<string, Rgb>();
+
 function hex2rgb(hex: string): Rgb {
+  const hit = rgbCache.get(hex);
+  if (hit) return hit;
   let h = hex.slice(1);
-  if (h.length === 3) h = [...h].map((c) => c + c).join('');
+  if (h.length === 3) h = `${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`;
   const n = Number.parseInt(h, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const rgb: Rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  if (rgbCache.size > 4096) rgbCache.clear();
+  rgbCache.set(hex, rgb);
+  return rgb;
 }
 
 const rgb2hex = (r: number, g: number, b: number): string =>
@@ -16,6 +23,7 @@ const mixCache = new Map<string, string>();
 export function mix(a: string, b: string, t: number): string {
   const k = Math.round(t * 50) / 50;
   if (k <= 0) return a;
+  if (k >= 1) return b;
   const key = a + b + k;
   const hit = mixCache.get(key);
   if (hit) return hit;

@@ -7,20 +7,27 @@ export type Choice<T extends string> = {
   choices: readonly (readonly [T, string])[];
   value: T;
   set(value: T): void;
+  onChange(fn: () => void): void;
 };
 
 type Options<T extends string> = readonly [readonly [T, string], ...(readonly [T, string])[]];
 
 function choice<T extends string>(id: string, label: string, choices: Options<T>): Choice<T> {
   const stored = localStorage.getItem(`agentovo.${id}`);
+  const listeners: (() => void)[] = [];
   const c: Choice<T> = {
     id,
     label,
     choices,
     value: choices.find(([v]) => v === stored)?.[0] ?? choices[0][0],
     set(value) {
+      if (c.value === value) return;
       c.value = value;
       localStorage.setItem(`agentovo.${id}`, value);
+      for (const fn of listeners) fn();
+    },
+    onChange(fn) {
+      listeners.push(fn);
     },
   };
   return c;
