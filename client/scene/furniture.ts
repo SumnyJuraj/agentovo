@@ -1,15 +1,14 @@
 import type { Activity } from '../../shared/village.ts';
 import { CHAIR } from '../stations.ts';
-import { dk, lt, T } from './color.ts';
+import { T } from './color.ts';
 import type { Decor } from './decor.ts';
-import { box, type Ctx, MONO, P, planeX, planeY, ptext } from './iso.ts';
+import { box, type Ctx, MONO, P, planeX, planeY, poly, ptext } from './iso.ts';
 import { lerp, TAU } from './math.ts';
 
 // A drawing step with its depth (x + y of its front corner); the scene sorts these together with the character.
 export type Item = [number, () => void];
 
-// `detail` and `age` (seconds) are the activity's detail and time since it began, `failed` tells that its tool
-// just failed, `asleep` that the character sleeps in the bed with the screens off.
+// `age` is seconds since the activity began; `asleep` dims the computer screen during rest.
 export type Scene = {
   g: Ctx;
   t: number;
@@ -29,47 +28,28 @@ function bookshelf({ g, t, act, decor }: Scene): void {
   g.fillRect(1.5, 3, 35.4, 94);
   g.fillStyle = T('#b07c50');
   for (const z of [3, 26, 49, 72, 95]) g.fillRect(0, z, 38.4, 3);
-  // The book in the character's hands is missing from the shelf.
+  g.restore();
   const holds = (act.kind === 'reading' && act.variant !== 'image') || act.kind === 'searching';
   const taken = holds ? Math.floor(t * 0.7) % decor.books.length : -1;
   for (const [i, b] of decor.books.entries()) {
     if (i === taken) continue;
-    const z0 = 6 + b.shelf * 23;
-    g.fillStyle = T(b.c);
-    if (b.lean) {
-      g.save();
-      g.translate(b.u, z0);
-      g.rotate(-0.25);
-      g.fillRect(0, 0, b.w, b.h);
-      g.restore();
-    } else g.fillRect(b.u, z0, b.w, b.h);
-    g.fillStyle = 'rgba(255,255,255,.35)';
-    g.fillRect(b.u + 0.5, z0 + b.h - 4, b.w - 1, 1);
-  }
-  g.restore();
-  const [px, py] = P(0.42, 1.2, 100);
-  g.fillStyle = T('#d9825b');
-  g.fillRect(px - 4, py - 7, 8, 7);
-  g.fillStyle = T('#6cbf4f');
-  for (let k = 0; k < 5; k++) {
-    g.beginPath();
-    g.ellipse(
-      px + (k - 2) * 3.2,
-      py - 9 + Math.abs(k - 2) * 1.5 + Math.sin(t + k) * 0.6,
-      2.2,
-      5,
-      (k - 2) * 0.4,
-      0,
-      TAU,
+    const y = 2.9 - (b.u + b.w) / 16;
+    const width = b.w / 16;
+    const z = 6 + b.shelf * 23;
+    box(g, 0.2, y, z, 0.62, width, b.h, b.c);
+    poly(
+      g,
+      [
+        P(0.825, y + 0.03, z + b.h - 4),
+        P(0.825, y + width - 0.03, z + b.h - 4),
+        P(0.825, y + width - 0.03, z + b.h - 3),
+        P(0.825, y + 0.03, z + b.h - 3),
+      ],
+      'rgba(255,255,255,.55)',
+      'rgba(255,255,255,.12)',
+      0.2,
     );
-    g.fill();
   }
-  g.strokeStyle = T('#5aa642');
-  g.lineWidth = 1.3;
-  g.beginPath();
-  g.moveTo(px + 3, py - 3);
-  g.quadraticCurveTo(px + 9, py + 10, px + 6, py + 24 + Math.sin(t) * 2);
-  g.stroke();
 }
 
 function pottedPlant({ g, t }: Scene): void {
@@ -329,13 +309,21 @@ function globe({ g, t, act }: Scene): void {
 function telescope({ g }: Scene): void {
   const top = P(3.95, 1.1, 40);
   g.strokeStyle = T('#8a5a35');
-  g.lineWidth = 1.6;
+  g.lineWidth = 2.2;
   for (const [fx, fy] of [P(3.65, 1.35), P(4.25, 1.3), P(3.95, 0.75)]) {
     g.beginPath();
     g.moveTo(top[0], top[1]);
     g.lineTo(fx, fy);
     g.stroke();
+    g.fillStyle = T('#6e4529');
+    g.beginPath();
+    g.ellipse(fx, fy, 2.5, 1.2, 0, 0, TAU);
+    g.fill();
   }
+  g.fillStyle = T('#c8962e');
+  g.beginPath();
+  g.arc(top[0], top[1], 3, 0, TAU);
+  g.fill();
   const a = P(3.6, 1.55, 46);
   const b = P(4.35, 0.6, 72);
   g.strokeStyle = T('#d4a24c');
@@ -414,27 +402,6 @@ function easel({ g }: Scene): void {
   g.restore();
 }
 
-// The bed in three parts, so a character lying in it sorts between the mattress and the duvet.
-function bedFrame({ g }: Scene): void {
-  box(g, 7.75, 7.42, 0, 1.75, 0.16, 36, '#8a5a35');
-  box(g, 7.75, 7.58, 0, 1.75, 2.1, 13, '#a87a50');
-  box(g, 7.83, 7.63, 13, 1.6, 1.98, 6, '#fff6ea');
-  box(g, 7.98, 7.7, 19, 1.3, 0.5, 4, '#ffffff');
-}
-
-function duvet({ g, decor }: Scene): void {
-  const { rug, rug2 } = decor.pal;
-  box(g, 7.8, 8.45, 19, 1.66, 1.2, 3.5, { top: lt(rug, 0.15), py: rug2, px: dk(rug2, 0.1) });
-  const [ax, ay] = P(7.8, 8.85, 22.5);
-  const [bx, by] = P(9.46, 8.85, 22.5);
-  g.strokeStyle = T(lt(rug, 0.5));
-  g.lineWidth = 1.2;
-  g.beginPath();
-  g.moveTo(ax, ay);
-  g.lineTo(bx, by);
-  g.stroke();
-}
-
 // The cat sleeps on the floor and wakes up when the agent waits for the person.
 function cat({ g, t, act }: Scene): void {
   const [cx, cy] = P(3.9, 7.4);
@@ -485,26 +452,6 @@ function cat({ g, t, act }: Scene): void {
   g.lineCap = 'butt';
 }
 
-function armchairBack({ g, decor }: Scene): void {
-  const { arm } = decor.pal;
-  box(g, 7.05, 6.0, 16, 1.15, 0.28, 32, arm);
-  box(g, 7.0, 6.1, 16, 0.22, 1.15, 12, arm);
-}
-
-function armchairBase({ g, decor }: Scene): void {
-  const { arm } = decor.pal;
-  box(g, 7.05, 6.1, 0, 1.15, 1.15, 16, dk(arm, 0.1));
-  box(g, 7.2, 6.3, 16, 0.85, 0.95, 4, lt(arm, 0.2));
-}
-
-function armchairFront({ g, decor }: Scene): void {
-  box(g, 8.0, 6.1, 16, 0.22, 1.15, 12, decor.pal.arm);
-}
-
-function bedFoot({ g }: Scene): void {
-  box(g, 7.75, 9.66, 0, 1.75, 0.14, 21, '#8a5a35');
-}
-
 type Piece = readonly [depth: number, draw: (s: Scene) => void, show?: (s: Scene) => boolean];
 
 const PIECES: Piece[] = [
@@ -520,12 +467,6 @@ const PIECES: Piece[] = [
   [11.6, crates, (s) => s.act.kind === 'terminal' && s.act.variant === 'install'],
   [13.2, easel],
   [13.6, sideTable],
-  [13.7, armchairBack],
-  [13.9, armchairBase],
-  [14.8, armchairFront],
-  [16.4, bedFrame],
-  [18.0, duvet],
-  [18.6, bedFoot],
 ];
 PIECES.sort((a, b) => a[0] - b[0]);
 

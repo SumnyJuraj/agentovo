@@ -10,9 +10,8 @@ export type Palette = {
   rug: string;
   rug2: string;
   chair: string;
-  arm: string;
 };
-export type Book = { shelf: number; u: number; w: number; h: number; c: string; lean: boolean };
+export type Book = { shelf: number; u: number; w: number; h: number; c: string };
 export type Flower = { x: number; y: number; c: string; tuft: boolean };
 // Width, indent and color of one line of code on the monitor.
 export type CodeLine = [number, number, string];
@@ -40,7 +39,7 @@ export function makeDecor(key: string): Decor {
       const w = 2.5 + rand() * 2.5;
       const bh = 13 + rand() * 7;
       const c = hsl(rand() * 360, 45 + rand() * 25, 55 + rand() * 15);
-      books.push({ shelf, u, w, h: bh, c, lean: rand() < 0.1 });
+      books.push({ shelf, u, w, h: bh, c });
       u += w + 0.4;
     }
   }
@@ -62,7 +61,6 @@ export function makeDecor(key: string): Decor {
       rug: hsl(hue + 160, 50, 72),
       rug2: hsl(hue + 160, 45, 58),
       chair: hsl(hue + 200, 45, 62),
-      arm: hsl(hue + 330, 55, 66),
     },
     books,
     flowers,

@@ -10,7 +10,7 @@ export const RUG: [number, number] = [5, 5.4];
 
 // Wall positions in pixels along the wall plane.
 const WINDOW = { u: 40, w: 38, z: 46, h: 50 };
-const BOARD = { u: 84, w: 46, z: 34, h: 50 };
+const BOARD = { u: 86, w: 30, z: 40, h: 43 };
 const PORTAL = { c: 146, z: 52 };
 const CLOCK = { u: (N - 3.5) * 16, z: 92 };
 
@@ -218,20 +218,14 @@ function drawTodos(g: Ctx, todos: Todo[]): void {
   if (todos.length === 0) {
     g.strokeStyle = CHALK;
     g.lineWidth = 0.7;
-    g.strokeRect(bu + 5, bz + 22, 10, 7);
-    g.strokeRect(bu + 30, bz + 22, 10, 7);
-    g.strokeRect(bu + 17, bz + 8, 10, 7);
     g.beginPath();
-    g.moveTo(bu + 15, bz + 25.5);
-    g.lineTo(bu + 30, bz + 25.5);
-    g.moveTo(bu + 22, bz + 22);
-    g.lineTo(bu + 22, bz + 15);
+    g.arc(bu + bw / 2, bz + 19, 3, 0, TAU);
     g.stroke();
     return;
   }
   const done = todos.filter((x) => x.status === 'completed').length;
   for (const [i, td] of todos.slice(0, 6).entries()) {
-    const z = bz + BOARD.h - 15 - i * 6.2;
+    const z = bz + BOARD.h - 14 - i * 5.2;
     const mark = td.status === 'completed' ? '✓' : td.status === 'in_progress' ? '▸' : '○';
     const col =
       td.status === 'in_progress'
@@ -239,14 +233,14 @@ function drawTodos(g: Ctx, todos: Todo[]): void {
         : td.status === 'completed'
           ? 'rgba(180,240,190,.85)'
           : CHALK;
-    ptext(g, mark, bu + 3, z, `600 4.6px ${SANS}`, col);
-    ptext(g, td.text.slice(0, 15), bu + 8, z, `500 4.2px ${SANS}`, col);
+    ptext(g, mark, bu + 2, z, `600 4.2px ${SANS}`, col);
+    ptext(g, td.text.slice(0, 10), bu + 7, z, `500 3.8px ${SANS}`, col);
     if (td.status === 'completed') {
       g.strokeStyle = 'rgba(180,240,190,.6)';
       g.lineWidth = 0.4;
       g.beginPath();
-      g.moveTo(bu + 8, z + 1.5);
-      g.lineTo(bu + 8 + Math.min(34, td.text.length * 2.2), z + 1.5);
+      g.moveTo(bu + 7, z + 1.5);
+      g.lineTo(bu + 7 + Math.min(20, td.text.length * 1.8), z + 1.5);
       g.stroke();
     }
   }
@@ -283,14 +277,21 @@ export function drawWallsLive(g: Ctx, t: number, sky: Sky, s: WallState): void {
   g.save();
   planeY(g, 0, 0);
   const { u: wu, w: ww, z: wz, h: wh } = WINDOW;
+  g.save();
+  g.beginPath();
+  g.rect(wu, wz, ww, wh);
+  g.clip();
   if (sky.night > 0.3) {
+    const hoursAfterDusk = (sky.hour + 24 - 18) % 24;
+    const moonU = wu - 8 + (hoursAfterDusk / 12) * (ww + 16);
+    const moonZ = wz + 18 + Math.sin((hoursAfterDusk / 12) * Math.PI) * 18;
     g.fillStyle = '#fff6dc';
     g.beginPath();
-    g.arc(wu + 26, wz + 36, 5, 0, TAU);
+    g.arc(moonU, moonZ, 5, 0, TAU);
     g.fill();
     g.fillStyle = sky.colors[0];
     g.beginPath();
-    g.arc(wu + 28.5, wz + 37.5, 4.3, 0, TAU);
+    g.arc(moonU + 2.5, moonZ + 1.5, 4.3, 0, TAU);
     g.fill();
     for (let k = 0; k < 7; k++) {
       g.fillStyle = `rgba(255,255,230,${sky.night * (0.5 + 0.5 * Math.sin(t * 2 + k))})`;
@@ -309,6 +310,7 @@ export function drawWallsLive(g: Ctx, t: number, sky: Sky, s: WallState): void {
       g.fill();
     }
   }
+  g.restore();
   g.fillStyle = T('#8a5a35');
   g.fillRect(wu + ww / 2 - 1, wz, 2, wh);
   g.fillRect(wu, wz + wh / 2 - 1, ww, 2);
