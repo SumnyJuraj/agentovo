@@ -1,4 +1,4 @@
-import type { Activity, Effort } from '../../shared/village.ts';
+import type { Activity } from '../../shared/village.ts';
 import { hsl, rgba } from './color.ts';
 import { glow, star4 } from './glow.ts';
 import { type Ctx, P, SANS } from './iso.ts';
@@ -90,15 +90,6 @@ export function drawParticles(g: Ctx, fx: Fx, dt: number): void {
 }
 
 const GLYPHS = ['{ }', '</>', '=>', '( )', ';', '#', 'fn', '01', '[ ]', '::', '&&', '++', 'λ', '✓'];
-const EFFORT_LEVEL: Record<Effort, number> = { low: 1, medium: 2, high: 3, xhigh: 4, max: 5 };
-export const EFFORT_COLOR: Record<Effort, string> = {
-  low: '#8fd16b',
-  medium: '#ffd36b',
-  high: '#ff9a4a',
-  xhigh: '#ff5a6a',
-  max: '#c77dff',
-};
-export const effortLevel = (e: Effort): number => EFFORT_LEVEL[e];
 
 const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
@@ -108,7 +99,6 @@ export type Emitter = {
   face: number;
   asleep: boolean;
   tier: number;
-  effort: Effort | null;
 };
 
 // Effects per model look and per activity. (hx, hy) is the middle of the character's body.
@@ -302,20 +292,16 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       });
     }
   }
-  if (kind === 'thinking') {
-    const lvl = e.effort ? EFFORT_LEVEL[e.effort] : 2;
-    if (every(fx, 'think', dt, 0.55 / lvl)) {
-      const ang = r() * TAU;
-      const color = e.effort && lvl >= 3 ? EFFORT_COLOR[e.effort] : '#fff3a0';
-      emit(fx, {
-        type: 'spark',
-        x: hx + Math.cos(ang) * (12 + lvl * 3),
-        y: hy - 14 + Math.sin(ang) * 5,
-        vy: -6 - lvl * 2,
-        life: 1 + lvl * 0.15,
-        size: 1.4 + lvl * 0.25,
-        color,
-      });
-    }
+  if (kind === 'thinking' && every(fx, 'think', dt, 0.28)) {
+    const ang = r() * TAU;
+    emit(fx, {
+      type: 'spark',
+      x: hx + Math.cos(ang) * 18,
+      y: hy - 14 + Math.sin(ang) * 5,
+      vy: -10,
+      life: 1.3,
+      size: 1.9,
+      color: '#fff3a0',
+    });
   }
 }

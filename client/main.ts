@@ -1,21 +1,25 @@
 import type { Office, Village } from '../shared/village.ts';
+import { aim, createCamera, OVERVIEW, progress, type View, viewAt } from './camera.ts';
 import { createDemo, tickDemo } from './demo.ts';
-import { type Connection, createHud, type Placement } from './hud.ts';
-import { layout } from './layout.ts';
-import { type Room, roomAlpha, syncRooms, updateRoom } from './rooms.ts';
+import { type Connection, createHud, type Focus, type Placement } from './hud.ts';
+import { grid, HEADER, ROOM, row, type Spot, villageBox } from './layout.ts';
+import { arrange, loadOrder, moveTo, saveOrder } from './order.ts';
+import { isResting, type Room, roomAlpha, syncRooms, updateRoom } from './rooms.ts';
 import { light } from './scene/color.ts';
 import { WH } from './scene/iso.ts';
-import { clamp, ease } from './scene/math.ts';
-import { drawOffice, type Frame } from './scene/office.ts';
+import { clamp, ease, lerp } from './scene/math.ts';
+import { AREA, drawOffice, type Frame } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
+import { describe, isAsleep } from './words.ts';
 
-function sceneCanvas(): HTMLCanvasElement {
-  const c = document.getElementById('scene');
-  if (!(c instanceof HTMLCanvasElement)) throw new Error('#scene canvas missing in index.html');
-  return c;
+function byId<T extends HTMLElement>(id: string, type: new () => T): T {
+  const e = document.getElementById(id);
+  if (!(e instanceof type)) throw new Error(`#${id} missing in index.html`);
+  return e;
 }
 
-const canvas = sceneCanvas();
+const canvas = byId('scene', HTMLCanvasElement);
+const panel = byId('panel', HTMLElement);
 const ctx = canvas.getContext('2d');
 if (!ctx) throw new Error('2d context unavailable');
 const g = ctx;
@@ -23,6 +27,7 @@ const g = ctx;
 let width = 0;
 let height = 0;
 let dpr = 1;
+let panelWidth = 0;
 function resize(): void {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   width = innerWidth;
@@ -31,17 +36,32 @@ function resize(): void {
   canvas.height = height * dpr;
   canvas.style.width = `${width}px`;
   canvas.style.height = `${height}px`;
+  panelWidth = panel.offsetWidth;
 }
 addEventListener('resize', resize);
 resize();
 
 const rooms = new Map<string, Room>();
 let serverOffices: Office[] = [];
+let received = false;
 let demo: Office[] | null = null;
-let focusKey: string | null = null;
 const offices = (): Office[] => demo ?? serverOffices;
 
-const hud = createHud(startDemo);
+const cam = createCamera();
+let view: View = OVERVIEW;
+let frameNow = performance.now();
+
+const IDLE_ROW_STORE = 'agentovo.idleRow';
+let idleRow = localStorage.getItem(IDLE_ROW_STORE) === 'on';
+let order = loadOrder();
+
+const hud = createHud(startDemo, {
+  on: idleRow,
+  set(on) {
+    idleRow = on;
+    localStorage.setItem(IDLE_ROW_STORE, on ? 'on' : 'off');
+  },
+});
 
 function startDemo(): void {
   demo = createDemo(Date.now());
@@ -49,8 +69,15 @@ function startDemo(): void {
 }
 
 function refreshHud(): void {
-  const list = offices();
-  hud.update(list, list.find((o) => o.key === focusKey) ?? null, Date.now());
+  const r = cam.key ? rooms.get(cam.key) : undefined;
+  const focus: Focus | null = r ? { office: r.office, act: r.act } : null;
+  hud.update(offices(), focus, Date.now());
+}
+
+// Glides the camera into the room of `key`, or out to the village for null.
+function focus(key: string | null): void {
+  aim(cam, key, view, frameNow);
+  refreshHud();
 }
 
 // Some browsers, such as Safari on iOS outside a home-screen app, have no Notification API.
@@ -85,35 +112,166 @@ function connect(): void {
   events.onmessage = (e: MessageEvent<string>) => {
     const village: Village = JSON.parse(e.data);
     serverOffices = village.offices;
+    received = true;
     notify(serverOffices);
     refreshHud();
   };
 }
 
-function toggleFocus(key: string): void {
-  focusKey = focusKey === key ? null : key;
-  refreshHud();
+// This frame's layout: big islands in the grid, resting ones in the idle row, each with its target spot.
+let gridKeys: string[] = [];
+let rowKeys: string[] = [];
+const targets = new Map<string, Spot>();
+
+function layOut(): void {
+  if (received || demo) {
+    const keys = arrange(
+      order,
+      [...rooms.values()].map((r) => r.office),
+    );
+    if (keys.join('\n') !== order.join('\n')) {
+      order = keys;
+      if (!demo) saveOrder(order);
+    }
+  }
+  const sorted = order.flatMap((k) => rooms.get(k) ?? []);
+  const resting = idleRow ? sorted.filter(isResting) : [];
+  gridKeys = sorted.filter((r) => !resting.includes(r)).map((r) => r.key);
+  rowKeys = resting.map((r) => r.key);
+  const box = villageBox(width, height);
+  targets.clear();
+  const assign = (keys: string[], spots: Spot[]) => {
+    for (const [i, key] of keys.entries()) {
+      const spot = spots[i];
+      if (spot) targets.set(key, spot);
+    }
+  };
+  let gridBox = box;
+  if (rowKeys.length) {
+    const tray = row(rowKeys.length, box);
+    assign(rowKeys, tray.spots);
+    gridBox = { ...box, h: tray.top - box.y };
+  }
+  assign(gridKeys, grid(gridKeys.length, gridBox));
 }
 
-let cells: { key: string; cell: [number, number, number, number] }[] = [];
-canvas.addEventListener('click', (e) => {
-  const hit = cells.find(
-    ({ cell: [x, y, w, h] }) => e.clientX >= x && e.clientX <= x + w && e.clientY >= y && e.clientY <= y + h,
-  );
-  if (hit) toggleFocus(hit.key);
-});
-addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
-  focusKey = null;
-  hud.toggleLegend(false);
-  refreshHud();
+// Islands glide to their places at this rate per second.
+const GLIDE = 7;
+
+// The island the person drags, and where they grabbed it relative to its origin (village pixels).
+type Drag = { key: string; grabX: number; grabY: number; x: number; y: number; moved: boolean };
+let press: Drag | null = null;
+const DRAG_START_PX = 6;
+
+const toWorld = (x: number, y: number): [number, number] => [(x - view.x) / view.z, (y - view.y) / view.z];
+
+function glide(dt: number): void {
+  const k = 1 - Math.exp(-GLIDE * dt);
+  for (const [key, t] of targets) {
+    const r = rooms.get(key);
+    if (!r) continue;
+    if (!r.spot) r.spot = { ...t };
+    else if (press?.moved && press.key === key) {
+      const [wx, wy] = toWorld(press.x, press.y);
+      r.spot = { x: wx - press.grabX * r.spot.s, y: wy - press.grabY * r.spot.s, s: lerp(r.spot.s, t.s, k) };
+    } else r.spot = { x: lerp(r.spot.x, t.x, k), y: lerp(r.spot.y, t.y, k), s: lerp(r.spot.s, t.s, k) };
+  }
+}
+
+// Islands in drawing order: the zoomed room and a dragged island on top.
+function drawOrder(): Room[] {
+  const list = order.flatMap((k) => rooms.get(k) ?? []);
+  const top = (r: Room) => (r.key === press?.key && press.moved ? 2 : r.key === cam.key ? 1 : 0);
+  return list.sort((a, b) => top(a) - top(b));
+}
+
+// The island under a point on the screen, topmost first.
+function hit(x: number, y: number): Room | null {
+  const [wx, wy] = toWorld(x, y);
+  for (const r of drawOrder().reverse()) {
+    const p = r.spot;
+    if (!p || r.gone) continue;
+    const lx = (wx - p.x) / p.s;
+    const ly = (wy - p.y) / p.s;
+    if (lx >= AREA.x && lx <= AREA.x + AREA.w && ly >= AREA.y && ly <= AREA.y + AREA.h) return r;
+  }
+  return null;
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const r = hit(e.clientX, e.clientY);
+  const p = r?.spot;
+  if (!r || !p) {
+    press = null;
+    return;
+  }
+  const [wx, wy] = toWorld(e.clientX, e.clientY);
+  press = { key: r.key, grabX: (wx - p.x) / p.s, grabY: (wy - p.y) / p.s, x: e.clientX, y: e.clientY, moved: false };
+  canvas.setPointerCapture(e.pointerId);
 });
 
-// The sign sits above the walls, the detail line under the rock.
+canvas.addEventListener('pointermove', (e) => {
+  if (!press) {
+    canvas.style.cursor = hit(e.clientX, e.clientY) ? 'pointer' : '';
+    return;
+  }
+  const draggable = cam.key === null && view.zoomed === 0 && gridKeys.includes(press.key);
+  if (!draggable) return;
+  if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_START_PX) return;
+  press.moved = true;
+  press.x = e.clientX;
+  press.y = e.clientY;
+  canvas.style.cursor = 'grabbing';
+  const [wx, wy] = toWorld(e.clientX, e.clientY);
+  let best = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const [i, key] of gridKeys.entries()) {
+    const t = targets.get(key);
+    if (!t) continue;
+    const d = Math.hypot(wx - t.x, wy - (t.y + ROOM.cy * t.s));
+    if (d < bestDist) [best, bestDist] = [i, d];
+  }
+  order = moveTo(order, gridKeys, press.key, best);
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  const was = press;
+  press = null;
+  canvas.style.cursor = '';
+  if (was?.moved) {
+    if (!demo) saveOrder(order);
+    return;
+  }
+  const key = hit(e.clientX, e.clientY)?.key ?? null;
+  if (key !== cam.key) focus(key);
+});
+
+canvas.addEventListener('pointercancel', () => {
+  press = null;
+});
+
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    hud.toggleLegend(false);
+    focus(null);
+    return;
+  }
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+  if (!step || !cam.key) return;
+  const keys = [...gridKeys, ...rowKeys];
+  const i = keys.indexOf(cam.key);
+  const next = keys[(i + step + keys.length) % keys.length];
+  if (next) focus(next);
+});
+
+// The sign sits above the walls, the info line under the rock.
 const SIGN_TOP = -WH - 62;
-const DETAIL_TOP = 372;
+const LINE_TOP = 372;
 // Cached layers are redrawn when the hour crosses a quarter.
 const CACHE_STEPS_PER_HOUR = 4;
+// Brightness of the other islands while a room is zoomed.
+const DIM = 0.35;
 
 let last = performance.now();
 let hudAt = 0;
@@ -122,6 +280,7 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  frameNow = now;
   const t = now / 1000;
   const wall = Date.now();
   const clock = new Date(wall);
@@ -148,41 +307,51 @@ function frame(now: number): void {
     }
   }
   syncRooms(rooms, offices(), now);
+  for (const r of rooms.values()) updateRoom(r, dt, now, wall);
+  const zoomed = cam.key ? rooms.get(cam.key) : undefined;
+  if (cam.key && (!zoomed || zoomed.gone)) focus(null);
+  layOut();
+  glide(dt);
+  const area = { x: 0, y: HEADER, w: width - panelWidth - 24, h: height - HEADER };
+  view = viewAt(cam, now, (key) => rooms.get(key)?.spot ?? undefined, area);
+  const e = progress(cam, now);
 
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawSky(g, t, width, height, sky);
 
-  const all = [...rooms.values()].sort((a, b) => a.office.startedAt - b.office.startedAt || (a.key < b.key ? -1 : 1));
-  if (focusKey && !rooms.has(focusKey)) focusKey = null;
-  const shown = focusKey ? all.filter((r) => r.key === focusKey) : all;
-  const lay = layout(shown.length, width, height);
   const placements: Placement[] = [];
-  cells = [];
-  for (const r of all) updateRoom(r, dt, now, wall);
-  for (const [i, r] of shown.entries()) {
-    const c = lay[i];
-    if (!c) continue;
-    const alpha = roomAlpha(r, now);
+  for (const r of drawOrder()) {
+    const p = r.spot;
+    if (!p) continue;
+    const lit =
+      r.key === cam.key || (cam.key === null && r.key === cam.fromKey) ? 1 : r.key === cam.fromKey ? 1 - e : 0;
+    const alpha = roomAlpha(r, now) * (1 - view.zoomed * (1 - DIM) * (1 - lit));
     const rise = (1 - ease(clamp((now - r.born) / 900, 0, 1))) * 60;
     const bob = Math.sin(t * 0.6 + r.decor.phase) * 4;
+    const s = p.s * view.z;
+    const x = p.x * view.z + view.x;
+    const y = (p.y + bob * p.s) * view.z + view.y;
+    const inside = x + 210 * s > 0 && x - 210 * s < width && y + 380 * s > 0 && y + SIGN_TOP * s < height;
+    if (!inside || alpha <= 0) continue;
     g.save();
     g.globalAlpha = alpha;
-    g.translate(c.x, c.y + (bob + rise) * c.s);
-    g.scale(c.s, c.s);
-    drawOffice(g, r, f, c.s * dpr);
+    g.translate(x, y + rise * s);
+    g.scale(s, s);
+    drawOffice(g, r, f, s * dpr);
     g.restore();
-    cells.push({ key: r.key, cell: c.cell });
+    const small = rowKeys.includes(r.key);
     const quiet = r.act.kind === 'idle' || r.act.kind === 'leave';
+    const asleep = isAsleep(r.act.kind, r.office.activity.since, wall);
     placements.push({
       office: r.office,
-      x: c.x,
-      y: c.y + bob * c.s,
-      s: c.s,
-      alpha,
-      detail: quiet ? '' : r.office.activity.detail,
+      x,
+      y,
+      s,
+      alpha: alpha * clamp(1 - 2 * view.zoomed, 0, 1),
+      line: small ? null : { words: describe(r.act, asleep), detail: quiet ? '' : r.office.activity.detail },
     });
   }
-  hud.place(placements, { top: SIGN_TOP, bottom: DETAIL_TOP });
+  hud.place(placements, { top: SIGN_TOP, bottom: LINE_TOP });
   if (now - hudAt > 1000) {
     hudAt = now;
     refreshHud();

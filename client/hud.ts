@@ -1,33 +1,6 @@
-import type { Activity, Office } from '../shared/village.ts';
-import { parseModel } from './model.ts';
-
-// Short words for an activity, for the zoom panel.
-const LABELS: Record<string, string> = {
-  arrive: 'arrived',
-  idle: 'resting',
-  thinking: 'thinking',
-  'thinking/prompt': 'got a prompt',
-  coding: 'coding',
-  reading: 'reading',
-  searching: 'searching',
-  'web/search': 'web search',
-  'web/fetch': 'reading a page',
-  terminal: 'terminal',
-  'terminal/test': 'tests',
-  'terminal/git': 'git',
-  'terminal/install': 'installing',
-  'terminal/build': 'building',
-  planning: 'planning',
-  magic: 'magic',
-  mail: 'message',
-  summon: 'helper',
-  asking: 'asking',
-  'asking/permission': 'permission',
-  compact: 'compacting',
-  leave: 'leaving',
-};
-
-const label = (a: Activity): string => LABELS[`${a.kind}/${a.variant}`] ?? LABELS[a.kind] ?? a.kind;
+import type { Office } from '../shared/village.ts';
+import { el, renderPanel } from './panel.ts';
+import type { Act } from './rooms.ts';
 
 const LEGEND: [string, string][] = [
   ['Arrive', 'floats in and waves'],
@@ -51,18 +24,15 @@ const LEGEND: [string, string][] = [
   ['Sonnet', 'the classic terminal Claude'],
   ['Opus', 'larger, sunglasses, dark cape, warm aura'],
   ['Fable, Mythos', 'largest, floats, glowing eyes, fire crown, sparks'],
-  ['Effort', 'bars next to the head, 1 (low) to 5 (max); they pulse while it thinks'],
+  ['Idle row', 'the button at the top right tucks resting islands into a row at the bottom'],
+  ['Order', 'drag an island to another place; the order stays after a reload'],
 ];
+
+// The sign of a small island in the idle row stays big enough to read.
+const SMALL_SIGN = 0.5;
 
 const DESKTOP_MARK =
   '<svg viewBox="0 0 12 10" width="12" height="10" aria-label="desktop app"><rect x="0.5" y="0.5" width="11" height="7" rx="1" fill="none" stroke="currentColor"/><rect x="4" y="8.5" width="4" height="1" fill="currentColor"/></svg>';
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text = ''): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = className;
-  e.textContent = text;
-  return e;
-}
 
 function byId(id: string): HTMLElement {
   const e = document.getElementById(id);
@@ -70,26 +40,31 @@ function byId(id: string): HTMLElement {
   return e;
 }
 
-function duration(ms: number): string {
-  const m = Math.floor(ms / 60000);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
-}
+// Where one office's sign and info line go this frame. A small island has no info line.
+export type Placement = {
+  office: Office;
+  x: number;
+  y: number;
+  s: number;
+  alpha: number;
+  line: { words: string; detail: string } | null;
+};
 
-// Where one office's sign and detail line go this frame.
-export type Placement = { office: Office; x: number; y: number; s: number; alpha: number; detail: string };
+type Tag = { sign: HTMLElement; name: HTMLElement; line: HTMLElement; words: HTMLElement; detail: HTMLElement };
 
-type Tag = { sign: HTMLElement; name: HTMLElement; detail: HTMLElement };
+// The office in the zoomed room and what its character acts out.
+export type Focus = { office: Office; act: Act };
 
 export type Connection = 'connecting' | 'open' | 'closed';
 
 export type Hud = {
   place(list: Placement[], room: { top: number; bottom: number }): void;
-  update(offices: Office[], focus: Office | null, wall: number): void;
+  update(offices: Office[], focus: Focus | null, wall: number): void;
   setConnection(c: Connection): void;
   toggleLegend(open?: boolean): void;
 };
 
-export function createHud(onDemo: () => void): Hud {
+export function createHud(onDemo: () => void, idleRow: { on: boolean; set(on: boolean): void }): Hud {
   const tags = new Map<string, Tag>();
   const layer = byId('tags');
   const waiting = byId('waiting');
@@ -106,6 +81,13 @@ export function createHud(onDemo: () => void): Hud {
     if (e.target === legend) toggleLegend(false);
   });
   byId('demo').addEventListener('click', onDemo);
+  const rowToggle = byId('idle-row');
+  rowToggle.setAttribute('aria-pressed', String(idleRow.on));
+  rowToggle.addEventListener('click', () => {
+    const on = rowToggle.getAttribute('aria-pressed') !== 'true';
+    rowToggle.setAttribute('aria-pressed', String(on));
+    idleRow.set(on);
+  });
   byId('legend-list').append(
     ...LEGEND.map(([name, text]) => {
       const row = el('li', '');
@@ -122,9 +104,12 @@ export function createHud(onDemo: () => void): Hud {
     const plank = el('span', 'plank');
     plank.append(name);
     sign.append(plank);
-    const detail = el('div', 'detail');
-    layer.append(sign, detail);
-    const tag = { sign, name, detail };
+    const line = el('div', 'line');
+    const words = el('span', 'words');
+    const detail = el('span', 'where');
+    line.append(words, detail);
+    layer.append(sign, line);
+    const tag = { sign, name, line, words, detail };
     tags.set(o.key, tag);
     return tag;
   }
@@ -132,7 +117,7 @@ export function createHud(onDemo: () => void): Hud {
   return {
     place(list, room) {
       const keep = new Set<string>();
-      for (const { office: o, x, y, s, alpha, detail } of list) {
+      for (const { office: o, x, y, s, alpha, line } of list) {
         keep.add(o.key);
         const tag = tagFor(o);
         if (tag.name.textContent !== o.name) tag.name.textContent = o.name;
@@ -140,15 +125,21 @@ export function createHud(onDemo: () => void): Hud {
         if (o.desktop && !mark) tag.name.insertAdjacentHTML('afterend', DESKTOP_MARK);
         if (!o.desktop && mark) mark.remove();
         tag.sign.title = o.cwd;
-        if (tag.detail.textContent !== detail) tag.detail.textContent = detail;
-        tag.sign.style.transform = `translate(${x - 150}px, ${y + room.top * s}px) scale(${s})`;
-        tag.detail.style.transform = `translate(${x - 150}px, ${y + room.bottom * s}px) scale(${s})`;
-        tag.sign.style.opacity = tag.detail.style.opacity = String(alpha);
+        const signScale = line ? s : Math.max(s, SMALL_SIGN);
+        tag.sign.style.transform = `translate(${x - 150}px, ${y + room.top * s}px) scale(${signScale})`;
+        tag.sign.style.opacity = String(alpha);
+        tag.sign.classList.toggle('small', !line);
+        tag.line.hidden = !line;
+        if (!line) continue;
+        if (tag.words.textContent !== line.words) tag.words.textContent = line.words;
+        if (tag.detail.textContent !== line.detail) tag.detail.textContent = line.detail;
+        tag.line.style.transform = `translate(${x - 150}px, ${y + room.bottom * s}px) scale(${s})`;
+        tag.line.style.opacity = String(alpha);
       }
       for (const [key, tag] of tags) {
         if (keep.has(key)) continue;
         tag.sign.remove();
-        tag.detail.remove();
+        tag.line.remove();
         tags.delete(key);
       }
     },
@@ -159,26 +150,8 @@ export function createHud(onDemo: () => void): Hud {
       waiting.textContent = `${n} waiting`;
       document.title = n ? `(${n}) Agentovo` : 'Agentovo';
       empty.hidden = offices.length > 0;
-      panel.hidden = !focus;
-      if (!focus) return;
-      const done = focus.todos.filter((t) => t.status === 'completed').length;
-      const facts = [
-        focus.model ? parseModel(focus.model).label : '',
-        focus.effort ? `effort ${focus.effort}` : '',
-        duration(wall - focus.startedAt),
-        focus.todos.length ? `todos ${done}/${focus.todos.length}` : '',
-      ].filter(Boolean);
-      const past = focus.history.filter((a) => a.since !== focus.activity.since).slice(0, 3);
-      const rows = past.map((a) => {
-        const li = el('li', '', label(a));
-        if (a.detail) li.append(el('span', 'muted', ` ${a.detail}`));
-        return li;
-      });
-      const list = el('ul', '');
-      list.append(...rows);
-      const helpers = focus.helpers.map((h) => h.type || 'helper');
-      const team = helpers.length ? [el('div', 'facts', `little Claudes: ${helpers.join(', ')}`)] : [];
-      panel.replaceChildren(el('div', 'facts', facts.join(' · ')), ...team, list);
+      panel.classList.toggle('open', focus !== null);
+      if (focus) renderPanel(panel, focus.office, focus.act, wall);
     },
 
     setConnection(c) {

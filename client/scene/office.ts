@@ -1,6 +1,7 @@
 import type { Layers, Room } from '../rooms.ts';
 import { stationFor } from '../stations.ts';
-import { bubbleFor, drawBubble, drawEffortGauge } from './bubble.ts';
+import { isAsleep } from '../words.ts';
+import { bubbleFor, drawBubble } from './bubble.ts';
 import { CHAR_SCALE, type Character, charTop, drawClaude } from './claude.ts';
 import { light } from './color.ts';
 import { DOVE_END, drawDove } from './dove.ts';
@@ -27,8 +28,25 @@ export type Frame = {
   cacheKey: string;
 };
 
-// Area of the cached layers in room pixels; it holds the rock, the walls and the island's edges.
-const AREA = { x: -200, y: -140, w: 400, h: 510 };
+// The rock, the walls and the island's edges in room pixels: the area of the cached layers and of a click.
+export const AREA = { x: -200, y: -140, w: 400, h: 510 };
+
+// The parts of a room that do not move: behind the characters, and the island's edge in front of them.
+function drawBack(g: Ctx, r: Room, sky: Sky): void {
+  drawIsland(g, r.decor.rock, sky.night);
+  drawFloor(g, r.decor.pal);
+  drawWalls(g, r.decor.pal, sky);
+}
+
+function drawFront(g: Ctx, r: Room, sky: Sky): void {
+  drawIslandEdge(g, r.decor, sky.night);
+}
+
+// Layers are cached at scales in steps of 2^(1/4), so a gliding camera rebuilds them only a few times.
+const cacheScale = (px: number): number => 2 ** (Math.ceil(Math.log2(px) * 4) / 4);
+
+// A zoomed room is drawn live: its cached layers would take tens of megabytes.
+const CACHE_MAX_PX = 4;
 
 function layer(px: number, draw: (g: OffscreenCanvasRenderingContext2D) => void): OffscreenCanvas {
   const c = new OffscreenCanvas(Math.ceil(AREA.w * px), Math.ceil(AREA.h * px));
@@ -41,20 +59,15 @@ function layer(px: number, draw: (g: OffscreenCanvasRenderingContext2D) => void)
 
 // The static layers of a room at one light step and pixel scale; built on a miss, two kept per room.
 function layers(r: Room, f: Frame, px: number): Layers {
-  const key = `${f.cacheKey}@${px.toFixed(3)}`;
+  const key = `${f.cacheKey}@${px}`;
   const hit = r.layers.get(key);
   if (hit) return hit;
-  const { decor } = r;
   const sky = f.cacheSky;
   const live = light.night;
   light.night = sky.night;
   const built = {
-    back: layer(px, (g) => {
-      drawIsland(g, decor.rock, sky.night);
-      drawFloor(g, decor.pal);
-      drawWalls(g, decor.pal, sky);
-    }),
-    front: layer(px, (g) => drawIslandEdge(g, decor, sky.night)),
+    back: layer(px, (g) => drawBack(g, r, sky)),
+    front: layer(px, (g) => drawFront(g, r, sky)),
   };
   light.night = live;
   r.layers.set(key, built);
@@ -67,20 +80,20 @@ function blit(g: Ctx, c: OffscreenCanvas, px: number): void {
   g.drawImage(c, AREA.x, AREA.y, c.width / px, c.height / px);
 }
 
-const SLEEP_MS = 40000;
-
 // Draws one office in room coordinates. `px` is device pixels per room pixel.
 export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   const { t, dt, now, wall } = f;
   const o = r.office;
   const a = r.act;
   const { night } = f.sky;
-  const built = layers(r, f, px);
+  const cachePx = cacheScale(px);
+  const built = cachePx <= CACHE_MAX_PX ? layers(r, f, cachePx) : null;
   const portal = a.kind === 'magic' ? 1 : 0.1;
 
   drawIslandGlow(g, night);
   drawRoots(g, r.decor.rock, t);
-  blit(g, built.back, px);
+  if (built) blit(g, built.back, cachePx);
+  else drawBack(g, r, f.sky);
   drawRuneCircle(g, t, clamp((a.kind === 'summon' ? 1 : 0) + (o.helpers.length > 0 ? 0.7 : 0), 0, 1));
   drawWallsLive(g, t, f.sky, { todos: o.todos, portal, clock: f.clock });
 
@@ -90,7 +103,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   const [cx, cy] = P(r.x, r.y, sitZ);
   const k = r.tier;
   const cs = CHAR_SCALE * k.size;
-  const asleep = a.kind === 'idle' && wall - o.activity.since > SLEEP_MS;
+  const asleep = isAsleep(a.kind, o.activity.since, wall);
   const ch: Character = {
     t: t + r.decor.phase,
     tier: k,
@@ -116,7 +129,8 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   items.push(...helperItems(g, r, f));
   items.sort((p, q) => p[0] - q[0]);
   for (const [, draw] of items) draw();
-  blit(g, built.front, px);
+  if (built) blit(g, built.front, cachePx);
+  else drawFront(g, r, f.sky);
 
   // Lights.
   g.globalCompositeOperation = 'lighter';
@@ -136,18 +150,11 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   g.globalCompositeOperation = 'source-over';
 
   const headY = cy - (charTop(k) + (k.lvl >= 4 && !ch.sit ? 7 : 0) + 4) * cs;
-  emitters(
-    r.fx,
-    { act: a, walking: r.walking, face: r.face, asleep, tier: k.lvl, effort: o.effort },
-    dt,
-    cx,
-    cy - 13 * cs,
-  );
+  emitters(r.fx, { act: a, walking: r.walking, face: r.face, asleep, tier: k.lvl }, dt, cx, cy - 13 * cs);
   drawParticles(g, r.fx, dt);
   drawHelperMarks(g, r, f);
   const bubble = bubbleFor(a, o.errorAt, wall);
   if (bubble && (!r.walking || a.kind === 'asking')) drawBubble(g, bubble, cx, headY, t);
-  if (a.kind !== 'leave' && o.effort) drawEffortGauge(g, cx + 16, headY - 4, o.effort, t, a.kind === 'thinking');
   if (r.dove !== null) {
     const s = (now - r.dove) / 1000;
     if (s >= DOVE_END) r.dove = null;

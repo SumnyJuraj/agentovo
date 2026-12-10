@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ISLAND, layout } from '../client/layout.ts';
+import { grid, ISLAND, row, type Spot, villageBox } from '../client/layout.ts';
 import { parseModel } from '../client/model.ts';
+import { arrange, moveTo } from '../client/order.ts';
 import { clearance, helperPlaces, helperSize, stationFor } from '../client/stations.ts';
 
 test('model id gives the family and label of the look', () => {
@@ -19,23 +20,43 @@ test('model id gives the family and label of the look', () => {
   for (const [id, family, label] of cases) assert.deepEqual(parseModel(id), { family, label }, id);
 });
 
-test('layout fits every island inside the window', () => {
+test('grid and idle row fit every island inside the window without overlap', () => {
+  const inside = (spots: Spot[], w: number, h: number, what: string) => {
+    for (const { x, y, s } of spots) {
+      const left = x - (ISLAND.w / 2) * s;
+      const top = y + ISLAND.top * s;
+      assert.ok(left >= 0 && left + ISLAND.w * s <= w, `${what}: x out of window`);
+      assert.ok(top >= 0 && top + ISLAND.h * s <= h, `${what}: y out of window`);
+    }
+  };
   for (const [w, h] of [
     [1440, 900],
     [800, 1200],
     [390, 700],
   ] as const) {
+    const box = villageBox(w, h);
     for (const n of [1, 4, 8]) {
-      const cells = layout(n, w, h);
-      assert.equal(cells.length, n);
-      for (const { x, y, s } of cells) {
-        const left = x - (ISLAND.w / 2) * s;
-        const top = y + ISLAND.top * s;
-        assert.ok(left >= 0 && left + ISLAND.w * s <= w, `n=${n} ${w}x${h}: x out of window`);
-        assert.ok(top >= 0 && top + ISLAND.h * s <= h, `n=${n} ${w}x${h}: y out of window`);
-      }
+      const spots = grid(n, box);
+      assert.equal(spots.length, n);
+      inside(spots, w, h, `grid n=${n} ${w}x${h}`);
+      const tray = row(n, box);
+      inside(tray.spots, w, h, `row n=${n} ${w}x${h}`);
+      const above = grid(n, { ...box, h: tray.top - box.y });
+      for (const { y, s } of above) assert.ok(y + (ISLAND.top + ISLAND.h) * s <= tray.top + 1e-9, 'grid over the row');
     }
   }
+});
+
+test('island order keeps known offices, puts new ones last and moves a dragged one', () => {
+  const offices = [
+    { key: 'b', startedAt: 2 },
+    { key: 'new2', startedAt: 9 },
+    { key: 'a', startedAt: 1 },
+    { key: 'new1', startedAt: 5 },
+  ];
+  const order = arrange(['gone', 'b', 'a'], offices);
+  assert.deepEqual(order, ['b', 'a', 'new1', 'new2']);
+  assert.deepEqual(moveTo(order, ['b', 'new1', 'new2'], 'new2', 0), ['new2', 'a', 'b', 'new1']);
 });
 
 test('helpers never stand on the main character or on each other', () => {

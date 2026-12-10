@@ -1,29 +1,7 @@
-import type { Activity, Effort } from '../../shared/village.ts';
-import { rgba } from './color.ts';
+import type { Activity } from '../../shared/village.ts';
 import { addGlow } from './glow.ts';
 import { type Ctx, rrect, SANS } from './iso.ts';
 import { TAU } from './math.ts';
-import { EFFORT_COLOR, effortLevel } from './particles.ts';
-
-// Effort as 1-5 bars next to the head; the bars pulse while the agent thinks.
-export function drawEffortGauge(g: Ctx, x: number, y: number, effort: Effort, t: number, thinking: boolean): void {
-  const lvl = effortLevel(effort);
-  const c = EFFORT_COLOR[effort];
-  g.fillStyle = 'rgba(30,18,40,.72)';
-  rrect(g, x - 2, y - 19, 29, 21, 5);
-  g.fill();
-  g.strokeStyle = rgba(c, 0.7);
-  g.lineWidth = 1;
-  g.stroke();
-  for (let i = 0; i < 5; i++) {
-    const h = 4 + i * 3;
-    const on = i < lvl;
-    const pulse = thinking && on ? 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 8 - i * 0.9)) : 1;
-    g.fillStyle = on ? rgba(c, pulse) : 'rgba(255,255,255,.16)';
-    g.fillRect(x + 1.5 + i * 5, y - 2 - h, 3.6, h);
-  }
-  if (lvl >= 4) addGlow(g, x + 12, y - 9, 22, c, thinking ? 0.5 : 0.25);
-}
 
 export type BubbleKind = 'thinking' | 'question' | 'permission' | 'error';
 
