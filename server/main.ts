@@ -1,1 +1,272 @@
-console.log('http://127.0.0.1:47321');
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { createServer as createViteServer } from 'vite';
+import { z } from 'zod';
+import { type HookEvent, parseHookEvent } from '../shared/hook.ts';
+import { openBrowser } from './open-browser.ts';
+import { ensurePlugin } from './plugin.ts';
+import { watchRegistry } from './registry.ts';
+import { lastModel } from './transcript.ts';
+import { applyEvent, applyRegistry, createVillage, endProcess, snapshot, tick } from './village.ts';
+
+const villagePort = 47321;
+const maxBodyBytes = 50 * 1024 * 1024;
+const broadcastDelay = 60;
+const tickInterval = 1000;
+const pingInterval = 15_000;
+const browserDelay = 2000;
+// A restarted server sees its open tabs back well within `browserDelay`.
+const reconnectDelay = 500;
+
+// Hook payloads carry file contents, prompts and tool output; the village reads only these fields.
+const eventFields = new Set([
+  'session_id',
+  'hook_event_name',
+  'cwd',
+  'transcript_path',
+  'agent_id',
+  'agent_type',
+  'effort',
+  'tool_name',
+  'tool_use_id',
+  'source',
+  'reason',
+  'model',
+  'session_title',
+  'to_model',
+  'notification_type',
+]);
+const toolInputFields = new Set([
+  'file_path',
+  'notebook_path',
+  'path',
+  'pattern',
+  'query',
+  'url',
+  'command',
+  'description',
+  'subagent_type',
+  'skill',
+  'to',
+  'subject',
+  'operation',
+]);
+const todoFields = new Set(['content', 'activeForm', 'status']);
+const maxTextLength = 500;
+
+function pickText(value: object, fields: Set<string>): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(value)) {
+    if (fields.has(key) && typeof field === 'string') picked[key] = field.slice(0, maxTextLength);
+  }
+  return picked;
+}
+
+function trimToolInput(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null) return input;
+  const trimmed = pickText(input, toolInputFields);
+  if ('todos' in input && Array.isArray(input.todos)) {
+    trimmed.todos = input.todos.map((todo) =>
+      typeof todo === 'object' && todo !== null ? pickText(todo, todoFields) : todo,
+    );
+  }
+  return trimmed;
+}
+
+// A failed tool response shows as flags such as `is_error`; its content stays out.
+function responseFlags(response: unknown): unknown {
+  if (typeof response !== 'object' || response === null) return undefined;
+  return Object.fromEntries(Object.entries(response).filter(([, value]) => typeof value === 'boolean'));
+}
+
+function trimPayload(json: unknown): unknown {
+  if (typeof json !== 'object' || json === null) return json;
+  const trimmed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(json)) {
+    if (eventFields.has(key)) trimmed[key] = value;
+    else if (key === 'tool_input') trimmed[key] = trimToolInput(value);
+    else if (key === 'tool_response') trimmed[key] = responseFlags(value);
+  }
+  return trimmed;
+}
+
+async function readBody(req: http.IncomingMessage): Promise<string | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size <= maxBodyBytes) chunks.push(chunk);
+  }
+  return size > maxBodyBytes ? undefined : Buffer.concat(chunks).toString('utf8');
+}
+
+function finish(res: http.ServerResponse, status: number): void {
+  res.writeHead(status).end();
+}
+
+export type VillageServer = { url: string; hadClient(): boolean; close(): Promise<void> };
+
+export async function startServer({ port }: { port: number }): Promise<VillageServer> {
+  const state = createVillage();
+  const clients = new Set<http.ServerResponse>();
+  let hadClient = false;
+  let sentOffices = '';
+  let broadcastTimer: NodeJS.Timeout | undefined;
+  let allowedHosts = new Set<string>();
+  // Session ids whose model came from a hook, or whose transcript was asked for it.
+  const modelSource = new Map<string, 'hook' | 'transcript'>();
+
+  function broadcastSoon(): void {
+    if (broadcastTimer || clients.size === 0) return;
+    broadcastTimer = setTimeout(() => {
+      broadcastTimer = undefined;
+      const village = snapshot(state, Date.now());
+      sentOffices = JSON.stringify(village.offices);
+      const data = `data: ${JSON.stringify(village)}\n\n`;
+      for (const client of clients) client.write(data);
+    }, broadcastDelay);
+  }
+
+  // Applies the transcript's model before the session's first event that brings none, so offices
+  // that started before the server get their look.
+  async function learnModel(event: HookEvent): Promise<void> {
+    const sessionId = event.session_id;
+    if (event.model || event.to_model) {
+      modelSource.set(sessionId, 'hook');
+      return;
+    }
+    if (!event.transcript_path || modelSource.has(sessionId)) return;
+    modelSource.set(sessionId, 'transcript');
+    const model = await lastModel(event.transcript_path);
+    if (!model || modelSource.get(sessionId) !== 'transcript') return;
+    const modelEvent: HookEvent = { session_id: sessionId, hook_event_name: 'PostModelSwitch', to_model: model };
+    if (event.cwd) modelEvent.cwd = event.cwd;
+    applyEvent(state, modelEvent, Date.now(), registry.lookup(sessionId));
+  }
+
+  async function receiveHook(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const mediaType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
+    if (mediaType !== 'application/json') return finish(res, 415);
+    const body = await readBody(req);
+    if (body === undefined) return finish(res, 413);
+    let event: HookEvent;
+    try {
+      event = parseHookEvent(trimPayload(JSON.parse(body)));
+    } catch {
+      return finish(res, 400);
+    }
+    await learnModel(event);
+    applyEvent(state, event, Date.now(), registry.lookup(event.session_id));
+    broadcastSoon();
+    finish(res, 204);
+  }
+
+  function openStream(req: http.IncomingMessage, res: http.ServerResponse): void {
+    hadClient = true;
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    res.write(`retry: ${reconnectDelay}\n\ndata: ${JSON.stringify(snapshot(state, Date.now()))}\n\n`);
+    clients.add(res);
+    req.on('close', () => clients.delete(res));
+  }
+
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    // Blocks DNS rebinding: a web page on another name cannot reach the server through the browser.
+    if (!allowedHosts.has(req.headers.host ?? '')) return finish(res, 403);
+    const pathname = req.url?.split('?')[0];
+    if (req.method === 'POST' && pathname === '/hook') return receiveHook(req, res);
+    if (req.method === 'GET' && pathname === '/events') return openStream(req, res);
+    if (req.method === 'GET' && pathname === '/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ app: 'agentovo' }));
+      return;
+    }
+    vite.middlewares(req, res);
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((error: unknown) => {
+      console.error(error);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  });
+  const vite = await createViteServer({
+    server: { middlewareMode: true, hmr: { server } },
+    appType: 'spa',
+    logLevel: 'warn',
+    clearScreen: false,
+  });
+  const registry = watchRegistry(
+    (sessions) => {
+      applyRegistry(state, sessions, Date.now());
+      broadcastSoon();
+    },
+    (pid) => {
+      endProcess(state, pid, Date.now());
+      broadcastSoon();
+    },
+  );
+  const ticker = setInterval(() => {
+    const now = Date.now();
+    tick(state, now);
+    if (clients.size > 0 && JSON.stringify(snapshot(state, now).offices) !== sentOffices) broadcastSoon();
+  }, tickInterval);
+  const pinger = setInterval(() => {
+    for (const client of clients) client.write(': ping\n\n');
+  }, pingInterval);
+
+  async function close(): Promise<void> {
+    clearInterval(ticker);
+    clearInterval(pinger);
+    clearTimeout(broadcastTimer);
+    registry.close();
+    for (const client of clients) client.end();
+    await vite.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  const actualPort = (server.address() as AddressInfo).port;
+  allowedHosts = new Set([`127.0.0.1:${actualPort}`, `localhost:${actualPort}`]);
+  return { url: `http://127.0.0.1:${actualPort}`, hadClient: () => hadClient, close };
+}
+
+async function isVillage(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(`${url}/health`);
+    return z.object({ app: z.literal('agentovo') }).safeParse(await response.json()).success;
+  } catch {
+    return false;
+  }
+}
+
+if (import.meta.main) {
+  await ensurePlugin();
+  try {
+    const village = await startServer({ port: villagePort });
+    console.log(village.url);
+    setTimeout(() => {
+      if (!village.hadClient()) openBrowser(village.url);
+    }, browserDelay);
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'EADDRINUSE')) throw error;
+    const url = `http://127.0.0.1:${villagePort}`;
+    if (await isVillage(url)) {
+      console.log(url);
+      process.exit(0);
+    }
+    console.error(`Port ${villagePort} is used by another program.`);
+    process.exit(1);
+  }
+}
