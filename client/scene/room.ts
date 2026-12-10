@@ -5,7 +5,8 @@ import { box, type Ctx, N, P, planeF, planeX, planeY, poly, ptext, SANS, WH } fr
 import { TAU } from './math.ts';
 import type { Sky } from './sky.ts';
 
-const RUG: [number, number] = [5, 5.4];
+// Center of the rug and its rune circle, where helpers appear and vanish.
+export const RUG: [number, number] = [5, 5.4];
 
 // Wall positions in pixels along the wall plane.
 const WINDOW = { u: 40, w: 38, z: 46, h: 50 };

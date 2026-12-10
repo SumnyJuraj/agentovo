@@ -1,9 +1,9 @@
 import type { Family } from '../model.ts';
 import type { Pose } from '../stations.ts';
-import { dk, light, lt, T } from './color.ts';
+import { dk, hsl, light, lt, T } from './color.ts';
 import { addGlow, glow, star4 } from './glow.ts';
 import { type Ctx, rrect } from './iso.ts';
-import { TAU } from './math.ts';
+import { hash, TAU } from './math.ts';
 
 // The Claude Code terminal mascot as voxels. One text cell is 2x2 pixels and a pixel is 1:2 wide to high.
 // Grid 18 x 5: body x3-14 (rows 0-3), eyes at x5 and x12 in row 1, arms x1-2 and x15-16 in row 2, legs x4, x6, x11, x13.
@@ -39,6 +39,15 @@ const TIERS: Record<Family, Tier> = {
 };
 
 export const tierOf = (f: Family): Tier => TIERS[f];
+
+// A helper, the "little Claude": the plain look. Its body has the saturation and lightness of the light peach
+// #EE9C7C and a hue from its agent type, so helpers of one type match.
+export const helperTier = (type: string, size: number): Tier => ({
+  lvl: 2,
+  size,
+  col: hsl(hash(type) % 360, 75, 71),
+  aura: 0,
+});
 
 // Height of the head top above the feet, before scaling.
 export const charTop = (k: Tier): number => 5 * PH + (k.lvl === 1 ? 8 : k.lvl >= 4 ? 13 : 0);

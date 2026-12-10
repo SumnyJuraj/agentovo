@@ -1,29 +1,43 @@
-import type { Activity, Office } from '../shared/village.ts';
+import type { Activity, Helper, Office } from '../shared/village.ts';
 import { parseModel } from './model.ts';
-import { type Tier, tierOf } from './scene/claude.ts';
+import { helperTier, type Tier, tierOf } from './scene/claude.ts';
 import { type Decor, makeDecor } from './scene/decor.ts';
 import { DOVE_OUT } from './scene/dove.ts';
 import { P } from './scene/iso.ts';
 import { clamp } from './scene/math.ts';
 import { createFx, emit, type Fx } from './scene/particles.ts';
-import { stationFor } from './stations.ts';
+import { RUG } from './scene/room.ts';
+import { helperPlaces, helperSize, type Place, stationFor } from './stations.ts';
 
 export type Act = Pick<Activity, 'kind' | 'variant'>;
+
+// A character on the floor, in tile units.
+type Walker = { x: number; y: number; face: number; walking: boolean };
+
+// A drawn helper. It outlives its helper to walk back into the rune circle and vanish there at `gone` (client ms).
+export type HelperSprite = Walker & {
+  helper: Helper;
+  tier: Tier;
+  fx: Fx;
+  seed: number;
+  place: Place;
+  born: number;
+  leaving: boolean;
+  gone: number;
+};
+
+export const HELPER_FADE_MS = 500;
 
 // Cached drawings of the parts of an office that do not move; the scene fills them.
 export type Layers = { back: OffscreenCanvas; front: OffscreenCanvas };
 
 // What the client keeps per office beside the wire `Office`: the character's walk, effects and caches.
-export type Room = {
+export type Room = Walker & {
   key: string;
   office: Office;
   decor: Decor;
   tier: Tier;
   fx: Fx;
-  x: number;
-  y: number;
-  face: number;
-  walking: boolean;
   target: [number, number];
   wanderAt: number;
   // The activity the character acts out, and since when (client ms).
@@ -37,6 +51,8 @@ export type Room = {
   born: number;
   gone: number;
   layers: Map<string, Layers>;
+  // Keyed by helper id, in the order the helpers came.
+  helpers: Map<string, HelperSprite>;
 };
 
 const ARRIVE_MS = 3500;
@@ -73,6 +89,7 @@ function createRoom(o: Office, now: number): Room {
     born: now,
     gone: 0,
     layers: new Map(),
+    helpers: new Map(),
   };
   const [sx, sy] = P(r.x, r.y);
   for (let k = 0; k < 18; k++) {
@@ -89,6 +106,23 @@ function createRoom(o: Office, now: number): Room {
     });
   }
   return r;
+}
+
+// The puff of sparks in which a helper appears and vanishes.
+function poof(fx: Fx, x: number, y: number): void {
+  const [px, py] = P(x, y, 10);
+  for (let k = 0; k < 12; k++) {
+    emit(fx, {
+      type: 'spark',
+      x: px + (Math.random() - 0.5) * 16,
+      y: py - Math.random() * 14,
+      vx: (Math.random() - 0.5) * 30,
+      vy: -10 - Math.random() * 20,
+      life: 0.9,
+      size: 1.8,
+      color: '#ffd6c4',
+    });
+  }
 }
 
 // Brings the rooms in line with the offices; a room without its office fades out, then goes.
@@ -121,7 +155,21 @@ export function syncRooms(rooms: Map<string, Room>, offices: Office[], now: numb
   }
 }
 
-// Walks the character towards the station of its activity.
+// Moves a character one frame towards its target; false once it stands there.
+function walk(w: Walker, [tx, ty]: [number, number], dt: number): boolean {
+  const dx = tx - w.x;
+  const dy = ty - w.y;
+  const dist = Math.hypot(dx, dy);
+  w.walking = dist > 0.04;
+  if (!w.walking) return false;
+  const k = Math.min(1, (2.6 * dt) / dist);
+  w.x += dx * k;
+  w.y += dy * k;
+  if (Math.abs(dx - dy) > 0.02) w.face = dx - dy > 0 ? 1 : -1;
+  return true;
+}
+
+// Walks the character towards the station of its activity, and the helpers towards theirs.
 export function updateRoom(r: Room, dt: number, now: number, wall: number): void {
   const a = visualAct(r.office, wall);
   if (a.kind !== r.act.kind || a.variant !== r.act.variant) {
@@ -135,18 +183,51 @@ export function updateRoom(r: Room, dt: number, now: number, wall: number): void
       r.target = [3.6 + Math.random() * 3, 4.2 + Math.random() * 3];
     }
   } else r.target = [st.x, st.y];
-  const dx = r.target[0] - r.x;
-  const dy = r.target[1] - r.y;
-  const dist = Math.hypot(dx, dy);
-  if (dist > 0.04) {
-    const k = Math.min(1, (2.6 * dt) / dist);
-    r.x += dx * k;
-    r.y += dy * k;
-    r.walking = true;
-    if (Math.abs(dx - dy) > 0.02) r.face = dx - dy > 0 ? 1 : -1;
-  } else {
-    r.walking = false;
-    if (!st.wander) r.face = st.face;
+  if (!walk(r, r.target, dt) && !st.wander) r.face = st.face;
+  updateHelpers(r, dt, now);
+}
+
+// Helpers appear in the rune circle with sparks, walk to their spots, and leave the same way.
+function updateHelpers(r: Room, dt: number, now: number): void {
+  const size = helperSize(r.office.helpers.length);
+  const place = helperPlaces({ x: r.target[0], y: r.target[1], size: r.tier.size }, size);
+  for (const s of r.helpers.values()) s.leaving = true;
+  for (const h of r.office.helpers) {
+    const p = place(stationFor(h.activity));
+    const s = r.helpers.get(h.id);
+    if (s) {
+      Object.assign(s, { helper: h, place: p, leaving: false, gone: 0 });
+      if (s.tier.size !== size) s.tier = helperTier(h.type, size);
+    } else {
+      const [x, y] = RUG;
+      const fx = createFx();
+      const seed = Math.random() * 10;
+      r.helpers.set(h.id, {
+        x,
+        y,
+        face: 1,
+        walking: false,
+        helper: h,
+        tier: helperTier(h.type, size),
+        fx,
+        seed,
+        place: p,
+        born: now,
+        leaving: false,
+        gone: 0,
+      });
+      poof(r.fx, x, y);
+    }
+  }
+  for (const [id, s] of r.helpers) {
+    if (s.leaving) {
+      if (walk(s, RUG, dt)) continue;
+      if (!s.gone) {
+        s.gone = now;
+        poof(r.fx, s.x, s.y);
+      }
+      if (now - s.gone > HELPER_FADE_MS) r.helpers.delete(id);
+    } else if (!walk(s, [s.place.x, s.place.y], dt)) s.face = s.place.face;
   }
 }
 

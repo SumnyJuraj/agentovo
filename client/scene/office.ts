@@ -1,11 +1,12 @@
 import type { Layers, Room } from '../rooms.ts';
 import { stationFor } from '../stations.ts';
-import { type BubbleKind, drawBubble, drawEffortGauge } from './bubble.ts';
+import { bubbleFor, drawBubble, drawEffortGauge } from './bubble.ts';
 import { CHAR_SCALE, type Character, charTop, drawClaude } from './claude.ts';
 import { light } from './color.ts';
 import { DOVE_END, drawDove } from './dove.ts';
 import { furniture } from './furniture.ts';
 import { glow } from './glow.ts';
+import { drawHelperMarks, helperItems } from './helpers.ts';
 import { drawIsland, drawIslandEdge, drawIslandGlow, drawRoots, LANTERNS } from './island.ts';
 import { type Ctx, P } from './iso.ts';
 import { clamp } from './math.ts';
@@ -67,7 +68,6 @@ function blit(g: Ctx, c: OffscreenCanvas, px: number): void {
 }
 
 const SLEEP_MS = 40000;
-const ERROR_MS = 3000;
 
 // Draws one office in room coordinates. `px` is device pixels per room pixel.
 export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
@@ -113,6 +113,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
       g.restore();
     },
   ]);
+  items.push(...helperItems(g, r, f));
   items.sort((p, q) => p[0] - q[0]);
   for (const [, draw] of items) draw();
   blit(g, built.front, px);
@@ -143,7 +144,8 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
     cy - 13 * cs,
   );
   drawParticles(g, r.fx, dt);
-  const bubble = bubbleFor(r, wall);
+  drawHelperMarks(g, r, f);
+  const bubble = bubbleFor(a, o.errorAt, wall);
   if (bubble && (!r.walking || a.kind === 'asking')) drawBubble(g, bubble, cx, headY, t);
   if (a.kind !== 'leave' && o.effort) drawEffortGauge(g, cx + 16, headY - 4, o.effort, t, a.kind === 'thinking');
   if (r.dove !== null) {
@@ -151,11 +153,4 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
     if (s >= DOVE_END) r.dove = null;
     else drawDove(g, s, [cx + 12 * cs * r.face, cy - 30 * cs], t);
   }
-}
-
-function bubbleFor(r: Room, wall: number): BubbleKind | null {
-  if (r.act.kind === 'asking') return r.act.variant === 'permission' ? 'permission' : 'question';
-  if (wall - r.office.errorAt < ERROR_MS) return 'error';
-  if (r.act.kind === 'thinking') return 'thinking';
-  return null;
 }

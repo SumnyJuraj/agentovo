@@ -41,6 +41,7 @@ const LEGEND: [string, string][] = [
   ['Magic', 'wand at the portal: skills and MCP tools'],
   ['Mail', 'a dove carries a message out'],
   ['Summon', 'wand at the rune circle; it glows while helpers work'],
+  ['Little Claudes', 'every subagent is a little Claude that runs off to do its own job; its color shows its type'],
   ['Asking', '"?" or "!" above the head, the cat wakes up: it needs you'],
   ['Idle', 'tea in the armchair; falls asleep after a while'],
   ['Compact', 'sweeps with a broom'],
@@ -175,7 +176,9 @@ export function createHud(onDemo: () => void): Hud {
       });
       const list = el('ul', '');
       list.append(...rows);
-      panel.replaceChildren(el('div', 'facts', facts.join(' · ')), list);
+      const helpers = focus.helpers.map((h) => h.type || 'helper');
+      const team = helpers.length ? [el('div', 'facts', `little Claudes: ${helpers.join(', ')}`)] : [];
+      panel.replaceChildren(el('div', 'facts', facts.join(' · ')), ...team, list);
     },
 
     setConnection(c) {

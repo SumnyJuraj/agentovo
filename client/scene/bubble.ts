@@ -1,4 +1,4 @@
-import type { Effort } from '../../shared/village.ts';
+import type { Activity, Effort } from '../../shared/village.ts';
 import { rgba } from './color.ts';
 import { addGlow } from './glow.ts';
 import { type Ctx, rrect, SANS } from './iso.ts';
@@ -26,6 +26,16 @@ export function drawEffortGauge(g: Ctx, x: number, y: number, effort: Effort, t:
 }
 
 export type BubbleKind = 'thinking' | 'question' | 'permission' | 'error';
+
+const ERROR_MS = 3000;
+
+// The bubble a character shows: waiting wins over a recent error, an error over thinking.
+export function bubbleFor(act: Pick<Activity, 'kind' | 'variant'>, errorAt: number, wall: number): BubbleKind | null {
+  if (act.kind === 'asking') return act.variant === 'permission' ? 'permission' : 'question';
+  if (wall - errorAt < ERROR_MS) return 'error';
+  if (act.kind === 'thinking') return 'thinking';
+  return null;
+}
 
 // The only bubbles above the head: a thought cloud, a "?" or "!" when the agent waits, and an error cross.
 export function drawBubble(g: Ctx, kind: BubbleKind, x: number, y: number, t: number): void {
