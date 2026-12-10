@@ -25,7 +25,21 @@ export type Placement = {
   line: { words: string; detail: string } | null;
 };
 
-type Tag = { sign: HTMLElement; name: HTMLElement; line: HTMLElement; words: HTMLElement; detail: HTMLElement };
+type Tag = {
+  sign: HTMLElement;
+  name: HTMLElement;
+  line: HTMLElement;
+  words: HTMLElement;
+  detail: HTMLElement;
+  mark: SVGElement | null;
+  transform: string;
+  lineTransform: string;
+  opacity: string;
+  lineOpacity: string;
+  title: string;
+  small: boolean;
+  lineHidden: boolean;
+};
 
 // The office in the zoomed room and what its character acts out.
 export type Focus = { office: House; act: Act };
@@ -61,7 +75,21 @@ export function createHud(onDemo: () => void): Hud {
     const detail = el('span', 'where');
     line.append(words, detail);
     layer.append(sign, line);
-    const tag = { sign, name, line, words, detail };
+    const tag: Tag = {
+      sign,
+      name,
+      line,
+      words,
+      detail,
+      mark: null,
+      transform: '',
+      lineTransform: '',
+      opacity: '',
+      lineOpacity: '',
+      title: '',
+      small: false,
+      lineHidden: true,
+    };
     tags.set(o.key, tag);
     return tag;
   }
@@ -73,20 +101,49 @@ export function createHud(onDemo: () => void): Hud {
         keep.add(o.key);
         const tag = tagFor(o);
         if (tag.name.textContent !== o.name) tag.name.textContent = o.name;
-        const mark = tag.sign.querySelector('svg');
-        if (o.desktop && !mark) tag.name.insertAdjacentHTML('afterend', DESKTOP_MARK);
-        if (!o.desktop && mark) mark.remove();
-        tag.sign.title = o.cwd;
+        if (o.desktop && !tag.mark) {
+          tag.name.insertAdjacentHTML('afterend', DESKTOP_MARK);
+          tag.mark = tag.sign.querySelector('svg');
+        }
+        if (!o.desktop && tag.mark) {
+          tag.mark.remove();
+          tag.mark = null;
+        }
+        if (tag.title !== o.cwd) {
+          tag.title = o.cwd;
+          tag.sign.title = o.cwd;
+        }
         const signScale = line ? s : Math.max(s, SMALL_SIGN);
-        tag.sign.style.transform = `translate(${x - 150}px, ${y + room.top * s}px) scale(${signScale})`;
-        tag.sign.style.opacity = String(alpha);
-        tag.sign.classList.toggle('small', !line);
-        tag.line.hidden = !line;
+        const transform = `translate(${x - 150}px, ${y + room.top * s}px) scale(${signScale})`;
+        if (tag.transform !== transform) {
+          tag.transform = transform;
+          tag.sign.style.transform = transform;
+        }
+        const opacity = String(alpha);
+        if (tag.opacity !== opacity) {
+          tag.opacity = opacity;
+          tag.sign.style.opacity = opacity;
+        }
+        if (tag.small !== !line) {
+          tag.small = !line;
+          tag.sign.classList.toggle('small', !line);
+        }
+        if (tag.lineHidden !== !line) {
+          tag.lineHidden = !line;
+          tag.line.hidden = !line;
+        }
         if (!line) continue;
         if (tag.words.textContent !== line.words) tag.words.textContent = line.words;
         if (tag.detail.textContent !== line.detail) tag.detail.textContent = line.detail;
-        tag.line.style.transform = `translate(${x - 150}px, ${y + room.bottom * s}px) scale(${s})`;
-        tag.line.style.opacity = String(alpha);
+        const lineTransform = `translate(${x - 150}px, ${y + room.bottom * s}px) scale(${s})`;
+        if (tag.lineTransform !== lineTransform) {
+          tag.lineTransform = lineTransform;
+          tag.line.style.transform = lineTransform;
+        }
+        if (tag.lineOpacity !== opacity) {
+          tag.lineOpacity = opacity;
+          tag.line.style.opacity = opacity;
+        }
       }
       for (const [key, tag] of tags) {
         if (keep.has(key)) continue;

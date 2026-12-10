@@ -42,7 +42,12 @@ export const sound = choice('sound', 'Sound', [
   ['on', 'On'],
 ]);
 
-const SETTINGS: Choice<string>[] = [grouping, idleHouses, sound];
+export const lightMode = choice('lightMode', 'Light mode', [
+  ['off', 'Off'],
+  ['on', 'On'],
+]);
+
+const SETTINGS: Choice<string>[] = [grouping, idleHouses, sound, lightMode];
 
 const LEGEND: [string, string][] = [
   ['Arrive', 'floats in and waves, then reads in the armchair until the first task'],

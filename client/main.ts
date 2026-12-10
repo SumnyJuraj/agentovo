@@ -11,7 +11,7 @@ import { WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
 import { AREA, drawOffice, type Frame } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
-import { createSettings, grouping, idleHouses, sound } from './settings.ts';
+import { createSettings, grouping, idleHouses, lightMode, sound } from './settings.ts';
 import { createSound } from './sound.ts';
 import { describe } from './words.ts';
 
@@ -32,7 +32,7 @@ let height = 0;
 let dpr = 1;
 let panelWidth = 0;
 function resize(): void {
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = Math.min(window.devicePixelRatio || 1, lightMode.value === 'on' ? 1 : 2);
   width = innerWidth;
   height = innerHeight;
   canvas.width = width * dpr;
@@ -286,8 +286,22 @@ const DIM = 0.35;
 
 let last = performance.now();
 let hudAt = 0;
+let hiddenAt = document.hidden;
+
+document.addEventListener('visibilitychange', () => {
+  hiddenAt = document.hidden;
+  if (!hiddenAt) {
+    last = performance.now();
+    requestAnimationFrame(frame);
+  }
+});
 
 function frame(now: number): void {
+  if (document.hidden) return;
+  if (lightMode.value === 'on' && now - last < 1000 / 30) {
+    requestAnimationFrame(frame);
+    return;
+  }
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
