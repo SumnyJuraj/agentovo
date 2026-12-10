@@ -74,15 +74,23 @@ test('GET /events sends a snapshot with the office of a posted SessionStart', as
   assert.ok(snapshot.offices.some((office) => office.cwd === '/tmp/garden'));
 });
 
-test('an office without a hook model takes it from the transcript once the transcript has one', async () => {
+test('an office takes model and effort from the newest of its transcript and its hooks', async () => {
   const transcript = path.join(process.env.CLAUDE_CONFIG_DIR ?? '', 's3.jsonl');
-  await fs.writeFile(transcript, '{"type":"user"}\n');
+  const answer = (model: string, at: number, effort?: string) =>
+    `${JSON.stringify({ type: 'assistant', timestamp: new Date(at).toISOString(), effort, message: { model } })}\n`;
+  await fs.writeFile(transcript, answer('claude-opus-5-5', Date.now() - 1000, 'high'));
   const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' };
   const event = { session_id: 's3', cwd: '/tmp/orchard', transcript_path: transcript };
-  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'UserPromptSubmit' }), headers), 204);
-  await fs.appendFile(transcript, '{"message":{"model":"claude-opus-5-5"}}\n');
-  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'Stop' }), headers), 204);
+  const office = async () => (await readSnapshot()).offices.find((item) => item.cwd === '/tmp/orchard');
 
-  const office = (await readSnapshot()).offices.find((item) => item.cwd === '/tmp/orchard');
-  assert.equal(office?.model, 'claude-opus-5-5');
+  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'UserPromptSubmit' }), headers), 204);
+  assert.deepEqual([(await office())?.model, (await office())?.effort], ['claude-opus-5-5', 'high']);
+
+  const toSonnet = { ...event, hook_event_name: 'PostModelSwitch', to_model: 'claude-sonnet-5-5' };
+  assert.equal(await post(JSON.stringify(toSonnet), headers), 204);
+  assert.equal((await office())?.model, 'claude-sonnet-5-5');
+
+  await fs.appendFile(transcript, answer('claude-haiku-4-5-20251001', Date.now() + 1000));
+  assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'Stop' }), headers), 204);
+  assert.deepEqual([(await office())?.model, (await office())?.effort], ['claude-haiku-4-5-20251001', null]);
 });

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { HookEvent } from '../shared/hook.ts';
 import type { Activity, ActivityKind, Effort, Helper, Office, Todo, Village } from '../shared/village.ts';
 import { toolActivity } from './activity.ts';
+import type { Answer } from './transcript.ts';
 
 // `parentPid` is the nearest Claude Code process above this one in the process tree.
 export type SessionInfo = {
@@ -53,6 +54,9 @@ type OfficeState = Omit<Office, 'helpers'> &
     registryName: string;
     clearedAt: number | undefined;
     status: SessionInfo['status'] | undefined;
+    // When a hook last set the model or the effort; a transcript answer only counts when it is newer.
+    modelAt: number;
+    effortAt: number;
   };
 type Actor = { activity: Activity; errorAt: number } & Tooling;
 
@@ -70,8 +74,11 @@ export function applyEvent(state: VillageState, event: HookEvent, now: number, i
   office.lastEvent = now;
   office.hookSeen = true;
   if (info) useInfo(office, info, now);
-  if (event.model) office.model = event.model;
-  if (event.effort && isEffort(event.effort.level)) office.effort = event.effort.level;
+  if (event.model) setModel(office, event.model, now);
+  if (event.effort && isEffort(event.effort.level)) {
+    office.effort = event.effort.level;
+    office.effortAt = now;
+  }
   if (event.agent_id) {
     applyHelperEvent(office, event, event.agent_id, now);
     return;
@@ -117,14 +124,14 @@ function applyOfficeEvent(office: OfficeState, event: HookEvent, now: number): v
       setActivity(office, activity('idle', now, 'error'));
       office.errorAt = now;
       break;
+    case 'PostModelSwitch':
+      if (event.to_model) setModel(office, event.to_model, now);
+      break;
     case 'PreCompact':
       setActivity(office, activity('compact', now));
       break;
     case 'PostCompact':
       setActivity(office, activity('thinking', now));
-      break;
-    case 'PostModelSwitch':
-      if (event.to_model) office.model = event.to_model;
       break;
     case 'SessionEnd':
       if (event.reason === 'clear' || event.reason === 'resume') office.clearedAt = now;
@@ -226,6 +233,11 @@ function parseTodos(value: unknown): Todo[] {
   return parsed.data.slice(0, 7).map((todo) => ({ text: todo.content.slice(0, 40), status: todo.status }));
 }
 
+function setModel(office: OfficeState, model: string, now: number): void {
+  office.model = model;
+  office.modelAt = now;
+}
+
 function officeName(office: OfficeState): string {
   return office.title || office.registryName || office.cwd.split(/[\\/]/).pop() || 'Claude';
 }
@@ -302,6 +314,8 @@ function addOffice(state: VillageState, sessionId: string, cwd: string, startedA
     registryName: '',
     clearedAt: undefined,
     status: undefined,
+    modelAt: 0,
+    effortAt: 0,
   };
   office.name = officeName(office);
   state.offices.set(sessionId, office);
@@ -321,6 +335,14 @@ export function applyRegistry(state: VillageState, sessions: Map<string, Registr
     const kind = session.status === 'idle' ? 'idle' : 'thinking';
     if (!office.hookSeen && office.activity.kind !== kind) setActivity(office, activity(kind, now));
   }
+}
+
+// The model and effort of a session's last answer in its transcript.
+export function applyAnswer(state: VillageState, sessionId: string, answer: Answer): void {
+  const office = [...state.offices.values()].find((item) => item.sessionIds.has(sessionId) && !item.leaving);
+  if (!office) return;
+  if (answer.at > office.modelAt) office.model = answer.model;
+  if (answer.at > office.effortAt) office.effort = answer.effort;
 }
 
 export function endProcess(state: VillageState, pid: number, now: number): void {

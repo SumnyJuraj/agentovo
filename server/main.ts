@@ -7,8 +7,8 @@ import { openBrowser } from './open-browser.ts';
 import { ensurePlugin } from './plugin.ts';
 import { gitProject } from './project.ts';
 import { watchRegistry } from './registry.ts';
-import { lastModel } from './transcript.ts';
-import { applyEvent, applyRegistry, createVillage, endProcess, snapshot, tick } from './village.ts';
+import { lastAnswer, type TranscriptReader, transcriptPath, transcriptReader } from './transcript.ts';
+import { applyAnswer, applyEvent, applyRegistry, createVillage, endProcess, snapshot, tick } from './village.ts';
 
 const villagePort = 47321;
 const maxBodyBytes = 50 * 1024 * 1024;
@@ -115,8 +115,8 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
   let sentOffices = '';
   let broadcastTimer: NodeJS.Timeout | undefined;
   let allowedHosts = new Set<string>();
-  // Session ids whose model came from a hook, or whose transcript gave it or is being read for it.
-  const modelSource = new Map<string, 'hook' | 'transcript'>();
+  // A reader per session id. A session without hooks gets the path Claude Code uses for its folder.
+  const transcripts = new Map<string, { file: string; reader: TranscriptReader }>();
 
   function broadcastSoon(): void {
     if (broadcastTimer || clients.size === 0) return;
@@ -129,25 +129,15 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     }, broadcastDelay);
   }
 
-  // Applies the transcript's model before a session's events that bring none, so offices that started before
-  // the server get their look. A transcript gets its first model with the first answer, so an empty tail is read again.
-  async function learnModel(event: HookEvent): Promise<void> {
-    const sessionId = event.session_id;
-    if (event.model || event.to_model) {
-      modelSource.set(sessionId, 'hook');
-      return;
+  // Model and effort come from the transcript's last answer; hooks carry them only on some events.
+  async function readTranscript(sessionId: string, file: string): Promise<void> {
+    let transcript = transcripts.get(sessionId);
+    if (transcript?.file !== file) {
+      transcript = { file, reader: transcriptReader(file) };
+      transcripts.set(sessionId, transcript);
     }
-    if (!event.transcript_path || modelSource.has(sessionId)) return;
-    modelSource.set(sessionId, 'transcript');
-    const model = await lastModel(event.transcript_path);
-    if (modelSource.get(sessionId) !== 'transcript') return;
-    if (!model) {
-      modelSource.delete(sessionId);
-      return;
-    }
-    const modelEvent: HookEvent = { session_id: sessionId, hook_event_name: 'PostModelSwitch', to_model: model };
-    if (event.cwd) modelEvent.cwd = event.cwd;
-    applyEvent(state, modelEvent, Date.now(), registry.lookup(sessionId));
+    const answer = lastAnswer(await transcript.reader.read());
+    if (answer) applyAnswer(state, sessionId, answer);
   }
 
   async function receiveHook(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
@@ -161,8 +151,8 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     } catch {
       return finish(res, 400);
     }
-    await learnModel(event);
     applyEvent(state, event, Date.now(), registry.lookup(event.session_id));
+    if (event.transcript_path) await readTranscript(event.session_id, event.transcript_path);
     broadcastSoon();
     finish(res, 204);
   }
@@ -205,6 +195,11 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     (sessions) => {
       applyRegistry(state, sessions, Date.now());
       broadcastSoon();
+      // A session's registry status changes when it starts or ends a turn, which is when a new answer can appear.
+      const reads = [...sessions].map(([sessionId, session]) =>
+        readTranscript(sessionId, transcripts.get(sessionId)?.file ?? transcriptPath(session.cwd, sessionId)),
+      );
+      Promise.all(reads).then(broadcastSoon, console.error);
     },
     (pid) => {
       endProcess(state, pid, Date.now());
@@ -214,6 +209,8 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
   const ticker = setInterval(() => {
     const now = Date.now();
     tick(state, now);
+    const sessionIds = new Set([...state.offices.values()].flatMap((office) => [...office.sessionIds]));
+    for (const sessionId of transcripts.keys()) if (!sessionIds.has(sessionId)) transcripts.delete(sessionId);
     if (clients.size > 0 && JSON.stringify(snapshot(state, now).offices) !== sentOffices) broadcastSoon();
   }, tickInterval);
   const pinger = setInterval(() => {
