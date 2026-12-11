@@ -17,11 +17,17 @@ export type Placement = {
   y: number;
   s: number;
   alpha: number;
+  hover: number;
+  hovered: boolean;
+  interactive: boolean;
+  resting: boolean;
   line: { words: string; detail: string } | null;
 };
 
 type Tag = {
   sign: HTMLElement;
+  plank: HTMLElement;
+  dismiss: HTMLButtonElement;
   name: HTMLElement;
   line: HTMLElement;
   words: HTMLElement;
@@ -33,6 +39,9 @@ type Tag = {
   lineOpacity: string;
   title: string;
   small: boolean;
+  interactive: boolean;
+  hover: string;
+  hovered: boolean;
   lineHidden: boolean;
 };
 
@@ -42,10 +51,16 @@ type Hud = {
   place(list: Placement[], room: { top: number; bottom: number }): void;
   update(offices: Office[], focus: House | null, wall: WallMs): void;
   showNavigation(visible: boolean): void;
+  showActivity(hint: { text: string; x: number; y: number } | null): void;
   setConnection(c: Connection): void;
 };
 
-export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void): Hud {
+export function createHud(
+  onDemo: () => void,
+  onNavigate: (step: -1 | 1) => void,
+  onFocus: (key: string) => void,
+  onDismiss: (key: string) => void,
+): Hud {
   const tags = new Map<string, Tag>();
   const layer = byId('tags', HTMLElement);
   const waiting = byId('waiting', HTMLElement);
@@ -54,6 +69,9 @@ export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void
   const panel = byId('panel', HTMLElement);
   const previous = byId('previous-room', HTMLButtonElement);
   const next = byId('next-room', HTMLButtonElement);
+  const activity = el('div', 'activity-hint');
+  activity.hidden = true;
+  layer.append(activity);
 
   byId('demo', HTMLElement).addEventListener('click', onDemo);
   previous.addEventListener('click', () => onNavigate(-1));
@@ -63,9 +81,19 @@ export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void
     const hit = tags.get(o.key);
     if (hit) return hit;
     const sign = el('div', 'sign');
+    sign.dataset.house = o.key;
     const name = el('span', 'name');
     const plank = el('span', 'plank');
-    plank.append(name);
+    plank.addEventListener('click', () => onFocus(o.key));
+    const dismiss = el('button', 'dismiss-house', '×');
+    dismiss.type = 'button';
+    dismiss.hidden = true;
+    dismiss.setAttribute('aria-label', 'Dismiss idle house');
+    dismiss.addEventListener('click', (e) => {
+      e.stopPropagation();
+      onDismiss(o.key);
+    });
+    plank.append(name, dismiss);
     sign.append(plank);
     const line = el('div', 'line');
     const words = el('span', 'words');
@@ -74,6 +102,8 @@ export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void
     layer.append(sign, line);
     const tag: Tag = {
       sign,
+      plank,
+      dismiss,
       name,
       line,
       words,
@@ -85,6 +115,9 @@ export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void
       lineOpacity: '',
       title: '',
       small: false,
+      interactive: false,
+      hover: '',
+      hovered: false,
       lineHidden: true,
     };
     tags.set(o.key, tag);
@@ -94,7 +127,7 @@ export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void
   return {
     place(list, room) {
       const keep = new Set<string>();
-      for (const { office: o, x, y, s, alpha, line } of list) {
+      for (const { office: o, x, y, s, alpha, hover, hovered, interactive, resting, line } of list) {
         keep.add(o.key);
         const tag = tagFor(o);
         if (tag.name.textContent !== o.name) tag.name.textContent = o.name;
@@ -125,6 +158,22 @@ export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void
         if (tag.small !== !line) {
           tag.small = !line;
           tag.sign.classList.toggle('small', !line);
+        }
+        if (tag.interactive !== interactive) {
+          tag.interactive = interactive;
+          tag.sign.classList.toggle('interactive', interactive);
+        }
+        const dismissHidden = !interactive || !resting;
+        if (tag.dismiss.hidden !== dismissHidden) tag.dismiss.hidden = dismissHidden;
+        if (tag.hovered !== hovered) {
+          tag.hovered = hovered;
+          tag.sign.classList.toggle('hovered', hovered);
+        }
+        const brightness = (1 + 0.18 * hover).toFixed(3);
+        if (tag.hover !== brightness) {
+          tag.hover = brightness;
+          if (hover > 0) tag.plank.style.setProperty('--sign-filter', `brightness(${brightness})`);
+          else tag.plank.style.removeProperty('--sign-filter');
         }
         if (tag.lineHidden !== !line) {
           tag.lineHidden = !line;
@@ -164,6 +213,15 @@ export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void
     showNavigation(visible) {
       previous.hidden = !visible;
       next.hidden = !visible;
+    },
+
+    showActivity(hint) {
+      if (activity.hidden !== (hint === null)) activity.hidden = hint === null;
+      if (!hint) return;
+      const { text, x, y } = hint;
+      if (activity.textContent !== text) activity.textContent = text;
+      activity.style.left = `${x}px`;
+      activity.style.top = `${y}px`;
     },
 
     setConnection(c) {

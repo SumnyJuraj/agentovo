@@ -280,6 +280,19 @@ canvas#scene {
   outline-offset: 1px;
 }
 
+.restore-houses {
+  font: inherit;
+  cursor: pointer;
+}
+
+.restore-houses:hover {
+  background: #edcc9a;
+}
+
+.restore-houses::before {
+  content: none;
+}
+
 #tags {
   position: fixed;
   inset: 0;
@@ -300,6 +313,7 @@ canvas#scene {
 }
 
 .plank {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -317,6 +331,54 @@ canvas#scene {
     0 4px 0 var(--wood-depth),
     0 8px 14px rgba(30, 10, 40, 0.3);
   text-shadow: 0 1px 0 rgba(60, 30, 10, 0.5);
+  filter: var(--sign-filter, none);
+}
+
+.sign.interactive .plank {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.dismiss-house {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  translate: 0 -50%;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: #825535;
+  color: var(--wood-letter);
+  font: 600 20px / 1 var(--font);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+:where(.sign.hovered, .plank:hover) .dismiss-house,
+.dismiss-house:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.dismiss-house:hover {
+  background: #a8744a;
+}
+
+.activity-hint {
+  position: absolute;
+  translate: -50% 0;
+  max-width: min(200px, calc(100vw - 16px));
+  padding: 4px 9px;
+  border: 1px solid #d5b698;
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 2px 8px #24132e33;
 }
 
 .plank .name {

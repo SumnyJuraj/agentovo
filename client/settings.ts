@@ -71,10 +71,10 @@ export const quality = choice<Quality>(
   'high',
 );
 
-export type Settings = { toggle(open?: boolean): void; readonly open: boolean };
+export type Settings = { toggle(open?: boolean): void; showDismissed(count: number): void; readonly open: boolean };
 
 // The gear button in the top-left corner and its settings panel.
-export function createSettings(): Settings {
+export function createSettings(onRestore: () => void): Settings {
   const gear = byId('gear', HTMLElement);
   const panel = byId('settings', HTMLElement);
 
@@ -98,11 +98,31 @@ export function createSettings(): Settings {
   head.append(title, shortcut);
 
   const body = el('div', 'settings-body');
-  body.append(renderChoice(grouping), renderChoice(idleHouses), renderChoice(quality), renderChoice(sound, true));
+  const dismissed = el('div', 'choice inline');
+  dismissed.hidden = true;
+  const label = el('span', 'choice-label');
+  const restore = el('button', 'choice-tile restore-houses', 'Show all');
+  restore.type = 'button';
+  restore.addEventListener('click', () => {
+    onRestore();
+    gear.focus();
+  });
+  dismissed.append(label, restore);
+  body.append(
+    renderChoice(grouping),
+    renderChoice(idleHouses),
+    renderChoice(quality),
+    renderChoice(sound, true),
+    dismissed,
+  );
   panel.replaceChildren(head, body);
 
   return {
     toggle,
+    showDismissed(count) {
+      dismissed.hidden = count === 0;
+      label.textContent = `Hidden houses (${count})`;
+    },
     get open() {
       return !panel.hidden;
     },

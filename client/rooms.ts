@@ -73,6 +73,8 @@ export type Room = Walker & {
   flyer: { kind: FlyerKind; at: number } | null;
   // Darkness ranges from 0 to 1 when the room sleeps.
   dark: number;
+  hover: number;
+  catAt: number | null;
   // When the island appeared on screen (client ms); it rises and fades in from then.
   born: number;
   gone: number | null;
@@ -130,6 +132,8 @@ function createRoom(o: House, now: number, quality: Quality): Room {
     letter: null,
     flyer: null,
     dark: 0,
+    hover: 0,
+    catAt: null,
     born: now,
     gone: null,
     layers: new Map(),

@@ -16,6 +16,7 @@ type Scene = Pick<RoomActivity, 'monitor' | 'asleep' | 'coffee' | 'bookshelf' | 
   t: number;
   wall: WallMs;
   decor: Decor;
+  catHop: number;
 };
 
 function bookshelf({ g, t, bookshelf, decor }: Scene): void {
@@ -321,13 +322,16 @@ function easel({ g }: Scene): void {
   g.restore();
 }
 
-// The cat wakes when a resident asks for input.
-function cat({ g, t, alert }: Scene): void {
-  const [cx, cy] = P(3.9, 7.4);
+export const CAT_AT = P(3.9, 7.4);
+
+function cat({ g, t, alert, catHop }: Scene): void {
+  const [cx, y] = CAT_AT;
   g.fillStyle = 'rgba(50,25,60,.18)';
   g.beginPath();
-  g.ellipse(cx, cy, 11, 4, 0, 0, TAU);
+  g.ellipse(cx, y, 11, 4, 0, 0, TAU);
   g.fill();
+  const cy = y - catHop;
+  const awake = alert || catHop > 0;
   g.fillStyle = T('#f0a35e');
   g.strokeStyle = T('#f0a35e');
   g.lineWidth = 3;
@@ -339,7 +343,7 @@ function cat({ g, t, alert }: Scene): void {
   g.beginPath();
   g.ellipse(cx, cy - 4, 10, 6, 0, 0, TAU);
   g.fill();
-  const hy = alert ? cy - 12 : cy - 6;
+  const hy = awake ? cy - 12 : cy - 6;
   g.beginPath();
   g.arc(cx - 8, hy, 5, 0, TAU);
   g.fill();
@@ -356,7 +360,7 @@ function cat({ g, t, alert }: Scene): void {
   g.fillRect(cx + 3, cy - 9, 2, 5);
   g.strokeStyle = '#3a2440';
   g.lineWidth = 0.8;
-  if (alert) {
+  if (awake) {
     g.fillStyle = '#3a2440';
     g.fillRect(cx - 11, hy - 1, 1.2, 1.6);
     g.fillRect(cx - 7, hy - 1, 1.2, 1.6);
