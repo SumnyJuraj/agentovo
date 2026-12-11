@@ -171,7 +171,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   drawWallsLive(g, t, { todos: o.todos, portal, clock: f.clock });
 
   const st = stationFor(a);
-  const asleep = a.kind === 'idle' && a.variant !== 'lounge' && a.variant !== 'celebrate';
+  const asleep = a.kind === 'idle' && a.variant !== 'lounge' && a.variant !== 'rest' && a.variant !== 'celebrate';
   const resting = !r.walking && asleep;
   const pos = stance(r, r.tier);
   const [cx, cy] = pos.at;

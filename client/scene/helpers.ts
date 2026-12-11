@@ -20,6 +20,7 @@ function rests(s: HelperSprite): boolean {
     !s.walking &&
     s.helper.activity.kind === 'idle' &&
     s.helper.activity.variant !== 'lounge' &&
+    s.helper.activity.variant !== 'rest' &&
     s.place.x === st.x &&
     s.place.y === st.y
   );

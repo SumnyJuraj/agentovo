@@ -5,6 +5,7 @@ const WORDS: Record<string, string> = {
   arrive: 'arriving',
   idle: 'asleep',
   'idle/lounge': 'waiting for the first task',
+  'idle/rest': 'waiting for input',
   'idle/celebrate': 'done',
   'idle/error': 'stopped on an error',
   thinking: 'thinking',

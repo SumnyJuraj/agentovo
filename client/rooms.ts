@@ -80,19 +80,21 @@ export type Room = Walker & {
 
 const ARRIVE_MS = 3500;
 const CELEBRATE_MS = 2600;
+const SLEEP_AFTER_MS = 120_000;
 // The flyer leaves the terminal a moment after the command starts.
 const FLYER_DELAY_MS = 900;
 const LEAVE_FADE_AT = 3800;
 const ROOM_FADE_MS = 800;
 
 // The activity to act out. `wall` is Date.now(), the clock of the wire times. A waiting session reads on the rug
-// until its first task; a finished turn gets a short cheer before rest.
+// until its first task; a finished turn gets a short cheer and a quiet rest on the rug before sleep.
 function visualAct(o: Office, wall: number): Act {
   const { kind, variant, since } = o.activity;
   if (o.leaving) return { kind: 'leave', variant: '' };
   if (kind === 'arrive' && wall - since > ARRIVE_MS) return { kind: 'idle', variant: 'lounge' };
   if (kind === 'idle' && variant === 'done' && wall - since < CELEBRATE_MS)
     return { kind: 'idle', variant: 'celebrate' };
+  if (kind === 'idle' && variant !== 'error' && wall - since < SLEEP_AFTER_MS) return { kind: 'idle', variant: 'rest' };
   return o.activity;
 }
 

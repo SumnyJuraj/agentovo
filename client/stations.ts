@@ -61,15 +61,19 @@ const ST: Record<ActivityKind, Station> = {
   leave: { x: 6.2, y: 9.6, side: [7.4, 8.2], face: 1, pose: 'wave' },
 };
 
-// Variants that act elsewhere or in another pose than their kind. `idle/lounge` waits for the first task and
-// `idle/celebrate` cheers for a finished turn; the client derives both from the time (see `rooms.ts`).
+const LOUNGE: Station = { x: 6.5, y: 7.1, side: [7.6, 8.5], face: -1, pose: 'book' };
+
+// Variants that act elsewhere or in another pose than their kind. `idle/lounge` waits for the first task,
+// `idle/rest` waits for the next task, and `idle/celebrate` cheers for a finished turn; the client derives all
+// three from the time (see `rooms.ts`).
 const VARIANTS: Record<string, Station> = {
   'reading/image': { x: 9.0, y: 4.75, side: [7.1, 5.5], face: 1, pose: 'magnify', glasses: true },
   'terminal/watch': { ...PC, pose: 'still' },
   'terminal/stop': { ...PC, pose: 'tap' },
   'planning/read': { ...ST.planning, pose: 'look' },
   'asking/plan': { ...ST.planning, pose: 'point' },
-  'idle/lounge': { x: 6.5, y: 7.1, side: [7.6, 8.5], face: -1, pose: 'book' },
+  'idle/lounge': LOUNGE,
+  'idle/rest': LOUNGE,
   'idle/celebrate': { x: 4.8, y: 6.2, side: [6.1, 4.9], face: 1, pose: 'cheer' },
 };
 
