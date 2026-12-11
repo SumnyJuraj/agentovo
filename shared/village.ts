@@ -23,11 +23,14 @@ export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type Todo = { text: string; status: 'pending' | 'in_progress' | 'completed' };
 
+export type Agent = 'claude' | 'codex' | 'agy';
+
 // `type` is a subagent's agent type, or the session name of a Claude Code process nested in the office.
-export type Helper = { id: string; type: string; activity: Activity; errorAt: number };
+export type Helper = { id: string; agent: Agent; type: string; activity: Activity; errorAt: number };
 
 export type Office = {
   key: string;
+  agent: Agent;
   name: string;
   cwd: string;
   // The git project folder (main worktree) the session works in, its own folder outside git; empty when unknown.

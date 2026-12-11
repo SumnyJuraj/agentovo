@@ -1,14 +1,25 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import { type HookEvent, parseHookEvent } from '../shared/hook.ts';
+import { parseAgyHook, parseCodexHook } from '../shared/vendor-hooks.ts';
+import type { Agent } from '../shared/village.ts';
+import { codexSession } from './codex-session.ts';
 import { openBrowser } from './open-browser.ts';
-import { ensurePlugin } from './plugin.ts';
+import { ensurePlugins } from './plugin.ts';
 import { gitProject } from './project.ts';
 import { watchRegistry } from './registry.ts';
 import { lastAnswer, type TranscriptReader, transcriptPath, transcriptReader } from './transcript.ts';
-import { applyAnswer, applyEvent, applyRegistry, createVillage, endProcess, snapshot, tick } from './village.ts';
+import {
+  applyAnswer,
+  applyCodexSession,
+  applyEvent,
+  applyRegistry,
+  createVillage,
+  endProcess,
+  snapshot,
+  tick,
+} from './village.ts';
 
 const villagePort = 47321;
 const maxBodyBytes = 50 * 1024 * 1024;
@@ -64,8 +75,7 @@ function pickText(value: object, fields: Set<string>): Record<string, unknown> {
   return picked;
 }
 
-function trimToolInput(input: unknown): unknown {
-  if (typeof input !== 'object' || input === null) return input;
+function trimToolInput(input: object): Record<string, unknown> {
   const trimmed = pickText(input, toolInputFields);
   if ('todos' in input && Array.isArray(input.todos)) {
     trimmed.todos = input.todos.map((todo) =>
@@ -86,8 +96,9 @@ function trimPayload(json: unknown): unknown {
   const trimmed: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(json)) {
     if (eventFields.has(key)) trimmed[key] = value;
-    else if (key === 'tool_input') trimmed[key] = trimToolInput(value);
-    else if (key === 'tool_response') trimmed[key] = responseFlags(value);
+    else if (key === 'tool_input') {
+      trimmed[key] = typeof value === 'object' && value !== null ? trimToolInput(value) : value;
+    } else if (key === 'tool_response') trimmed[key] = responseFlags(value);
   }
   return trimmed;
 }
@@ -140,19 +151,31 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     if (answer) applyAnswer(state, sessionId, answer);
   }
 
-  async function receiveHook(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  async function receiveHook(req: http.IncomingMessage, res: http.ServerResponse, agent: Agent): Promise<void> {
     const mediaType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
     if (mediaType !== 'application/json') return finish(res, 415);
     const body = await readBody(req);
     if (body === undefined) return finish(res, 413);
     let event: HookEvent;
     try {
-      event = parseHookEvent(trimPayload(JSON.parse(body)));
+      const json: unknown = JSON.parse(body);
+      if (agent === 'claude') {
+        event = parseHookEvent(trimPayload(json));
+      } else {
+        event = agent === 'codex' ? parseCodexHook(json) : parseAgyHook(json);
+        if (event.tool_input) event.tool_input = trimToolInput(event.tool_input);
+        event.tool_response = responseFlags(event.tool_response);
+      }
     } catch {
       return finish(res, 400);
     }
-    applyEvent(state, event, Date.now(), registry.lookup(event.session_id));
-    if (event.transcript_path) await readTranscript(event.session_id, event.transcript_path);
+    const info = agent === 'claude' ? registry.lookup(event.session_id) : undefined;
+    applyEvent(state, event, Date.now(), info, agent);
+    if (agent === 'claude' && event.transcript_path) await readTranscript(event.session_id, event.transcript_path);
+    if (agent === 'codex' && ['SessionStart', 'UserPromptSubmit', 'Stop'].includes(event.hook_event_name)) {
+      const { title, desktop } = await codexSession(event.session_id, event.transcript_path);
+      applyCodexSession(state, event.session_id, title, desktop);
+    }
     broadcastSoon();
     finish(res, 204);
   }
@@ -168,8 +191,12 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
   async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     // Blocks DNS rebinding: a web page on another name cannot reach the server through the browser.
     if (!allowedHosts.has(req.headers.host ?? '')) return finish(res, 403);
-    const pathname = req.url?.split('?')[0];
-    if (req.method === 'POST' && pathname === '/hook') return receiveHook(req, res);
+    const [pathname, query] = (req.url ?? '').split('?');
+    if (req.method === 'POST' && pathname === '/hook') {
+      const agent = new URLSearchParams(query).get('agent') ?? 'claude';
+      if (agent !== 'claude' && agent !== 'codex' && agent !== 'agy') return finish(res, 400);
+      return receiveHook(req, res, agent);
+    }
     if (req.method === 'GET' && pathname === '/events') return openStream(req, res);
     if (req.method === 'GET' && pathname === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ app: 'agentovo' }));
@@ -209,7 +236,9 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
   const ticker = setInterval(() => {
     const now = Date.now();
     tick(state, now);
-    const sessionIds = new Set([...state.offices.values()].flatMap((office) => [...office.sessionIds]));
+    const sessionIds = new Set(
+      [...state.offices.values()].flatMap((office) => (office.agent === 'claude' ? [...office.sessionIds] : [])),
+    );
     for (const sessionId of transcripts.keys()) if (!sessionIds.has(sessionId)) transcripts.delete(sessionId);
     if (clients.size > 0 && JSON.stringify(snapshot(state, now).offices) !== sentOffices) broadcastSoon();
   }, tickInterval);
@@ -240,7 +269,9 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     await close();
     throw error;
   }
-  const actualPort = (server.address() as AddressInfo).port;
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('TCP address unavailable');
+  const actualPort = address.port;
   allowedHosts = new Set([`127.0.0.1:${actualPort}`, `localhost:${actualPort}`]);
   return { url: `http://127.0.0.1:${actualPort}`, hadClient: () => hadClient, close };
 }
@@ -255,7 +286,7 @@ async function isVillage(url: string): Promise<boolean> {
 }
 
 if (import.meta.main) {
-  await ensurePlugin();
+  await ensurePlugins();
   try {
     const village = await startServer({ port: villagePort });
     console.log(village.url);

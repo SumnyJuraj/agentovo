@@ -1,6 +1,6 @@
 # 🏡 Agentovo – a fairy-tale village of your agents
 
-Every terminal running `claude` becomes a **floating island with a little office**. Living in it is **Claude**, the orange pixel creature from the Claude Code welcome screen (`▐▛███▜▌`). It acts out whatever the agent is doing right now, and the more capable the model, the more badass it looks.
+Local Claude Code, Codex, and Antigravity sessions appear on **floating islands with little offices**. Each agent has its own character that acts out its work.
 
 ## Contents
 - [How it works](#how-it-works)
@@ -15,10 +15,10 @@ Every terminal running `claude` becomes a **floating island with a little office
 
 ## How it works
 
-- **Claude Code hooks** (`hook.js`) send a short message to a local server on every event (start, prompt, tool call, stop…). They never print anything and always exit 0, so the agent itself is never affected. Each hook adds about 50 ms.
-- When an **agent starts**, the hook launches the server (`server.js`, zero dependencies) and opens `http://127.0.0.1:47321/` unless a window is already open.
-- **One terminal = one office.** Offices are keyed by the PID of the `claude` process, so an office survives `/clear`. Close the terminal and the agent leaves and its island fades away.
-- **Subagent** events don't go to the main character. Instead, each subagent gets its own **little Claude**, tracked by `agent_id`.
+- Agent plugins send session, prompt, and tool events to the local server.
+- Run `npm run dev` to start the server and open the village.
+- Claude Code offices follow the process where it is visible, so an office can survive `/clear`. Codex and Antigravity offices follow the session ID.
+- Helpers act out their own tools in the parent session's office.
 - The sky, the room lights and the wall clock follow the **real time of day**: day, sunset, and night with fireflies.
 
 ---
@@ -128,20 +128,15 @@ The static parts of each island (rock, floor, walls and the furniture behind eve
 
 ## Install and uninstall
 
-You need **Node.js 18+** and **Claude Code**. There are no npm packages. On Linux, terminals are told apart by the PID of the `claude` process; on other systems, by session.
+You need **Node.js 24.2+**, **curl**, and at least one supported agent.
 
 ```bash
 git clone https://github.com/SumnyJuraj/agentovo.git
 cd agentovo
-node install.js
+npm ci
+npm run dev
 ```
 
-The village opens by itself the next time you run `claude`.
+The server registers the plugins through the vendor CLIs and opens the village at `http://127.0.0.1:47321`. Review and trust the Agentovo hooks once in Codex `/hooks` or desktop **Settings > Hooks**. Antigravity offices fade after 30 minutes without hook events.
 
-```bash
-node install.js              # add the hooks to ~/.claude/settings.json (with a backup)
-node install.js --uninstall  # remove only Agentovo's hooks
-node server.js               # start the server by hand (the hook normally does this)
-```
-
-The server shuts itself down after an hour with no agents and nobody watching. The log is in `~/.cache/agentovo/server.log`.
+Run `npm run unhook` to remove Agentovo from the installed agent CLIs.

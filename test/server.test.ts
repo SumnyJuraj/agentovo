@@ -8,6 +8,8 @@ import type { Village } from '../shared/village.ts';
 
 // An empty Claude config directory keeps this machine's running sessions out of the village.
 process.env.CLAUDE_CONFIG_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-server-'));
+const codexHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-codex-'));
+process.env.CODEX_HOME = codexHome;
 const { startServer } = await import('../server/main.ts');
 
 let village: Awaited<ReturnType<typeof startServer>>;
@@ -20,9 +22,9 @@ before(async () => {
 
 after(() => village.close());
 
-function post(body: string, headers: Record<string, string>): Promise<number> {
+function post(body: string, headers: Record<string, string>, route = '/hook'): Promise<number> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ port, method: 'POST', path: '/hook', headers }, (res) => {
+    const req = http.request({ port, method: 'POST', path: route, headers }, (res) => {
       res.resume();
       resolve(res.statusCode ?? 0);
     });
@@ -63,6 +65,83 @@ test('POST /hook answers by host, content type and payload', async () => {
   for (const { body, host, type, status } of cases) {
     assert.equal(await post(body, { Host: host, 'Content-Type': type }), status, `${type} ${host} ${body}`);
   }
+});
+
+test('Codex hooks keep their own session and turn tool calls into activities', async () => {
+  const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' };
+  const send = (payload: Record<string, unknown>, route = '/hook?agent=codex') =>
+    post(JSON.stringify({ session_id: 'codex-test', cwd: '/tmp/codex-garden', ...payload }), headers, route);
+  const office = async () => (await readSnapshot()).offices.find((item) => item.key === 'codex:codex-test');
+
+  assert.equal(await send({ hook_event_name: 'SessionStart' }, '/hook'), 204);
+  await fs.writeFile(
+    path.join(codexHome, 'session_index.jsonl'),
+    JSON.stringify({ id: 'codex-test', thread_name: 'Garden tests' }),
+  );
+  const sessions = path.join(codexHome, 'sessions');
+  await fs.mkdir(sessions);
+  const transcript = path.join(sessions, 'rollout-test.jsonl');
+  await fs.writeFile(
+    transcript,
+    JSON.stringify({ type: 'session_meta', payload: { id: 'codex-test', originator: 'Codex Desktop' } }),
+  );
+  assert.equal(await send({ hook_event_name: 'UserPromptSubmit', model: 'gpt-5.6', transcript_path: null }), 204);
+  assert.equal(await send({ hook_event_name: 'SessionStart', model: 'gpt-5.6', transcript_path: transcript }), 204);
+  assert.equal((await office())?.activity.kind, 'thinking');
+  assert.equal(
+    await send({
+      hook_event_name: 'PreToolUse',
+      tool_name: 'exec_command',
+      tool_use_id: 'c1',
+      tool_input: { command: 'npm test' },
+    }),
+    204,
+  );
+  const current = await office();
+  assert.equal(current?.agent, 'codex');
+  assert.equal(current.desktop, true);
+  assert.equal(current.name, 'Garden tests');
+  assert.equal(current.model, 'gpt-5.6');
+  assert.equal(current.activity.variant, 'test');
+  assert.equal(current.activity.detail, 'npm test');
+  assert.equal((await readSnapshot()).offices.find((item) => item.key === 'codex-test')?.agent, 'claude');
+  assert.equal(await send({ hook_event_name: 'SessionEnd' }), 204);
+  assert.equal((await office())?.leaving, true);
+});
+
+test('Antigravity hooks fold invocations and keep helper tools inside the root office', async () => {
+  const headers = { Host: `127.0.0.1:${port}`, 'Content-Type': 'application/json' };
+  const send = (payload: Record<string, unknown>) =>
+    post(
+      JSON.stringify({ conversationId: 'agy-test', cwd: '/tmp/agy-garden', modelName: 'gemini', ...payload }),
+      headers,
+      '/hook?agent=agy',
+    );
+  const office = async () => (await readSnapshot()).offices.find((item) => item.key === 'agy:agy-test');
+
+  assert.equal(await send({ hookEventName: 'SessionStart' }), 204);
+  assert.equal(await send({ hookEventName: 'PreInvocation' }), 204);
+  assert.equal(await send({ hookEventName: 'PreInvocation' }), 204);
+  const helper = { conversationId: 'helper', rootConversationId: 'agy-test' };
+  assert.equal(
+    await send({
+      ...helper,
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 'a1', name: 'view_file', args: { AbsolutePath: '/tmp/garden.png' } },
+    }),
+    204,
+  );
+  const current = await office();
+  assert.equal(current?.agent, 'agy');
+  assert.equal(current.model, 'gemini');
+  assert.equal(current.history.filter((entry) => entry.variant === 'prompt').length, 1);
+  assert.equal(current.activity.kind, 'thinking');
+  assert.equal(current.helpers[0]?.activity.kind, 'reading');
+  assert.equal(current.helpers[0]?.activity.detail, 'garden.png');
+  assert.equal(await send({ ...helper, hookEventName: 'Stop' }), 204);
+  assert.deepEqual((await office())?.helpers, []);
+  assert.equal(await send({ hookEventName: 'Stop', terminationReason: 'USER_CANCELED' }), 204);
+  assert.equal((await office())?.activity.kind, 'idle');
 });
 
 test('GET /events sends a snapshot with the office of a posted SessionStart', async () => {

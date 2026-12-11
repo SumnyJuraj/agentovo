@@ -104,6 +104,7 @@ function helper(type: string, wall: number): Helper {
   next.set(`helper${helperCount}`, wall + 2000 + Math.random() * 3000);
   return {
     id: `helper${helperCount}`,
+    agent: 'claude',
     type,
     activity: activity(pick(HELPER_STEPS, helperCount), wall),
     errorAt: 0,
@@ -137,6 +138,7 @@ export function createDemo(wall: number): Office[] {
     const a = activity(seed.resting ? IDLE : pick(STEPS, i * 4), wall);
     return {
       key,
+      agent: 'claude',
       name: seed.name,
       cwd: `~/projects/${seed.name}`,
       project: `~/projects/${seed.project ?? seed.name}`,

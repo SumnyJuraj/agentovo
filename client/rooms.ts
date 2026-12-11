@@ -1,9 +1,9 @@
 import type { Activity, Helper, Office } from '../shared/village.ts';
 import type { House } from './houses.ts';
 import type { Spot } from './layout.ts';
-import { parseModel } from './model.ts';
 import { QUALITY, type Quality } from './quality.ts';
-import { helperTier, type Tier, tierOf } from './scene/claude.ts';
+import { companionTier, officeTier } from './scene/character.ts';
+import type { Tier } from './scene/claude.ts';
 import { type Decor, makeDecor } from './scene/decor.ts';
 import { DOVE_OUT } from './scene/dove.ts';
 import type { FlyerKind } from './scene/flyer.ts';
@@ -103,7 +103,7 @@ function createRoom(o: House, now: number, quality: Quality): Room {
     key: o.key,
     office: o,
     decor,
-    tier: tierOf(parseModel(o.model).family),
+    tier: officeTier(o.agent, o.model),
     fx: createFx(),
     x: start.x,
     y: start.y,
@@ -172,7 +172,7 @@ export function syncRooms(rooms: Map<string, Room>, offices: House[], now: numbe
       r = createRoom(o, now, quality);
       rooms.set(o.key, r);
     }
-    if (o.model !== r.office.model) r.tier = tierOf(parseModel(o.model).family);
+    if (o.model !== r.office.model) r.tier = officeTier(o.agent, o.model);
     r.office = o;
     r.gone = 0;
     const a = o.activity;
@@ -253,7 +253,13 @@ export function updateRoom(r: Room, dt: number, now: number, wall: number, quali
 
 // A partner session's main agent, acted out like the house's own.
 function partnerHelper(o: Office, wall: number): Helper {
-  return { id: o.key, type: o.name, activity: { ...o.activity, ...visualAct(o, wall) }, errorAt: o.errorAt };
+  return {
+    id: o.key,
+    agent: o.agent,
+    type: o.name,
+    activity: { ...o.activity, ...visualAct(o, wall) },
+    errorAt: o.errorAt,
+  };
 }
 
 // Helpers appear in the rune circle with sparks, walk to their spots, and leave the same way.
@@ -263,10 +269,10 @@ function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: numbe
   const members = [
     ...r.office.partners.map((o) => ({
       helper: partnerHelper(o, wall),
-      tier: tierOf(parseModel(o.model).family),
+      tier: officeTier(o.agent, o.model),
       partner: true,
     })),
-    ...r.office.helpers.map((h) => ({ helper: h, tier: helperTier(h.type, size), partner: false })),
+    ...r.office.helpers.map((h) => ({ helper: h, tier: companionTier(h.agent, h.type, size), partner: false })),
   ];
   for (const s of r.helpers.values()) s.leaving = true;
   for (const { helper: h, tier, partner } of members) {

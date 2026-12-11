@@ -2,7 +2,8 @@ import type { Quality } from '../quality.ts';
 import type { Layers, Room } from '../rooms.ts';
 import { CHAIR, stationFor } from '../stations.ts';
 import { bubbleFor, drawBubble, drawBug, ERROR_MS } from './bubble.ts';
-import { CHAR_SCALE, type Character, charTop, drawClaude } from './claude.ts';
+import { characterTop, drawCharacter } from './character.ts';
+import { CHAR_SCALE, type Character } from './claude.ts';
 import { light } from './color.ts';
 import { DOVE_END, drawDove } from './dove.ts';
 import { drawFlyer, FLYER_END } from './flyer.ts';
@@ -198,7 +199,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
         g.save();
         g.translate(cx, cy);
         g.scale(sw, sh);
-        drawClaude(g, ch);
+        drawCharacter(g, o.agent, ch);
         g.restore();
       },
     ],
@@ -234,7 +235,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   }
 
   const headX = cx;
-  const headY = cy - (charTop(k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
+  const headY = cy - (characterTop(o.agent, k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
   const lift = 13 * cs;
   emitters(
     r.fx,
