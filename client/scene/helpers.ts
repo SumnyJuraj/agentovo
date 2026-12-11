@@ -1,7 +1,8 @@
 import { HELPER_FADE_MS, type HelperSprite, type Room } from '../rooms.ts';
 import { stationFor } from '../stations.ts';
 import { bubbleFor, drawBubble } from './bubble.ts';
-import { CHAR_SCALE, charTop, drawClaude } from './claude.ts';
+import { characterTop, drawCharacter } from './character.ts';
+import { CHAR_SCALE } from './claude.ts';
 import type { Item } from './furniture.ts';
 import type { Ctx } from './iso.ts';
 import { clamp } from './math.ts';
@@ -36,7 +37,7 @@ export function helperItems(g: Ctx, r: Room, f: Frame): Item[] {
       g.save();
       g.translate(x, y);
       g.scale(size, size);
-      drawClaude(g, {
+      drawCharacter(g, s.helper.agent, {
         t: f.t + s.seed,
         tier: s.tier,
         seed: s.seed,
@@ -90,7 +91,7 @@ export function drawHelperMarks(g: Ctx, r: Room, f: Frame): void {
     const [x, y] = pos.at;
     const size = CHAR_SCALE * s.tier.size * pos.size;
     g.save();
-    g.translate(x, y - (charTop(s.tier) + 4) * size);
+    g.translate(x, y - (characterTop(s.helper.agent, s.tier) + 4) * size);
     const k = s.partner ? 1 : BUBBLE_SCALE;
     g.scale(k, k);
     drawBubble(g, bubble, 0, 0, f.t);

@@ -1,0 +1,5 @@
+{
+  "name": "agentovo",
+  "version": "1.0.0",
+  "description": "Sends Antigravity hook events to the local Agentovo village."
+}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { HookEvent } from '../shared/hook.ts';
-import type { Activity, ActivityKind, Effort, Helper, Office, Todo, Village } from '../shared/village.ts';
+import type { Activity, ActivityKind, Agent, Effort, Helper, Office, Todo, Village } from '../shared/village.ts';
 import { toolActivity } from './activity.ts';
 import type { Answer } from './transcript.ts';
 
@@ -18,6 +18,7 @@ const quietThinkingMs = 3500;
 const clearLinkMs = 5000;
 const fadeMs = 7000;
 const helperQuietMs = 30 * 60 * 1000;
+const agyQuietMs = 30 * 60 * 1000;
 const noPidQuietMs = 3 * 60 * 60 * 1000;
 const finishedToolsKept = 200;
 const historySize = 4;
@@ -50,6 +51,7 @@ type OfficeState = Omit<Office, 'helpers'> &
     finishedTools: string[];
     lastEvent: number;
     hookSeen: boolean;
+    turnOpen: boolean;
     title: string;
     registryName: string;
     clearedAt: number | undefined;
@@ -67,14 +69,29 @@ export function createVillage(projectOf: (cwd: string) => string): VillageState 
   return { offices: new Map(), projectOf };
 }
 
-export function applyEvent(state: VillageState, event: HookEvent, now: number, info: SessionInfo | undefined): void {
-  const office = findOffice(state, event, info, now) ?? addOffice(state, event.session_id, event.cwd ?? '', now);
+export function applyEvent(
+  state: VillageState,
+  event: HookEvent,
+  now: number,
+  info: SessionInfo | undefined,
+  agent: Agent = 'claude',
+): void {
+  let office = findOffice(state, event, info, now, agent);
+  if (
+    office?.leaving &&
+    agent !== 'claude' &&
+    !event.agent_id &&
+    (event.hook_event_name === 'SessionStart' || event.hook_event_name === 'UserPromptSubmit')
+  ) {
+    office = undefined;
+  }
+  office ??= addOffice(state, agent, event.session_id, event.cwd ?? '', now);
   if (office.leaving) return;
   office.sessionIds.add(event.session_id);
   office.lastEvent = now;
   office.hookSeen = true;
   if (info) useInfo(office, info, now);
-  if (event.model) setModel(office, event.model, now);
+  if (event.model && (!event.agent_id || agent === 'claude')) setModel(office, event.model, now);
   if (event.effort && isEffort(event.effort.level)) {
     office.effort = event.effort.level;
     office.effortAt = now;
@@ -98,9 +115,13 @@ function applyOfficeEvent(office: OfficeState, event: HookEvent, now: number): v
       if (event.session_title) office.title = event.session_title;
       office.name = officeName(office);
       // A compaction also starts a session; `PostCompact` shows it.
-      if (event.source !== 'compact') setActivity(office, activity('arrive', now));
+      if (event.source !== 'compact' && (office.agent !== 'codex' || office.history.length === 0)) {
+        setActivity(office, activity('arrive', now));
+      }
       break;
     case 'UserPromptSubmit':
+      if (office.agent === 'agy' && office.turnOpen) break;
+      office.turnOpen = true;
       setActivity(office, activity('thinking', now, 'prompt'));
       break;
     case 'Notification':
@@ -112,14 +133,17 @@ function applyOfficeEvent(office: OfficeState, event: HookEvent, now: number): v
       }
       break;
     case 'Stop':
+      office.turnOpen = false;
       office.activeTool = undefined;
       setActivity(office, activity('idle', now, 'done'));
       break;
     case 'Interrupt':
+      office.turnOpen = false;
       office.activeTool = undefined;
       setActivity(office, activity('idle', now));
       break;
     case 'StopFailure':
+      office.turnOpen = false;
       office.activeTool = undefined;
       setActivity(office, activity('idle', now, 'error'));
       office.errorAt = now;
@@ -157,6 +181,7 @@ function applyHelperEvent(office: OfficeState, event: HookEvent, agentId: string
     }
     helper = {
       id: agentId,
+      agent: office.agent,
       type: event.agent_type ?? '',
       activity: activity('thinking', now),
       errorAt: 0,
@@ -180,7 +205,7 @@ function applyToolEvent(actor: Actor, office: OfficeState, event: HookEvent, now
       if (id && office.finishedTools.includes(id)) return;
       office.tools += 1;
       actor.activeTool = id;
-      setActivity(actor, toolActivity(event.tool_name ?? '', event.tool_input ?? {}, now));
+      setActivity(actor, toolActivity(event.tool_name ?? '', event.tool_input ?? {}, now, office.agent));
       break;
     case 'PostToolUse':
     case 'PostToolUseFailure':
@@ -193,7 +218,7 @@ function applyToolEvent(actor: Actor, office: OfficeState, event: HookEvent, now
       break;
     case 'PermissionRequest':
       setActivity(actor, activity('asking', now, 'permission'));
-      actor.approval = toolActivity(event.tool_name ?? '', event.tool_input ?? {}, now);
+      actor.approval = toolActivity(event.tool_name ?? '', event.tool_input ?? {}, now, office.agent);
       break;
   }
 }
@@ -238,8 +263,10 @@ function setModel(office: OfficeState, model: string, now: number): void {
   office.modelAt = now;
 }
 
+const agentNames: Record<Agent, string> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
+
 function officeName(office: OfficeState): string {
-  return office.title || office.registryName || office.cwd.split(/[\\/]/).pop() || 'Claude';
+  return office.title || office.registryName || office.cwd.split(/[\\/]/).pop() || agentNames[office.agent];
 }
 
 // The registry shows `waiting` while a permission dialog is open; when it changes, the person has answered.
@@ -264,8 +291,10 @@ function findOffice(
   event: HookEvent,
   info: SessionInfo | undefined,
   now: number,
+  agent: Agent,
 ): OfficeState | undefined {
-  const offices = [...state.offices.values()];
+  if (agent !== 'claude') return state.offices.get(officeKey(agent, event.session_id));
+  const offices = [...state.offices.values()].filter((office) => office.agent === 'claude');
   const bySession = offices.find((office) => office.sessionIds.has(event.session_id));
   if (bySession) return bySession;
   if (info) {
@@ -284,9 +313,14 @@ function findOffice(
   );
 }
 
-function addOffice(state: VillageState, sessionId: string, cwd: string, startedAt: number): OfficeState {
+function officeKey(agent: Agent, sessionId: string): string {
+  return agent === 'claude' ? sessionId : `${agent}:${sessionId}`;
+}
+
+function addOffice(state: VillageState, agent: Agent, sessionId: string, cwd: string, startedAt: number): OfficeState {
   const office: OfficeState = {
-    key: sessionId,
+    key: officeKey(agent, sessionId),
+    agent,
     name: '',
     cwd,
     project: state.projectOf(cwd),
@@ -310,6 +344,7 @@ function addOffice(state: VillageState, sessionId: string, cwd: string, startedA
     finishedTools: [],
     lastEvent: startedAt,
     hookSeen: false,
+    turnOpen: false,
     title: '',
     registryName: '',
     clearedAt: undefined,
@@ -318,7 +353,7 @@ function addOffice(state: VillageState, sessionId: string, cwd: string, startedA
     effortAt: 0,
   };
   office.name = officeName(office);
-  state.offices.set(sessionId, office);
+  state.offices.set(office.key, office);
   return office;
 }
 
@@ -326,9 +361,9 @@ export function applyRegistry(state: VillageState, sessions: Map<string, Registr
   for (const [sessionId, session] of sessions) {
     const offices = [...state.offices.values()];
     const office =
-      offices.find((item) => item.sessionIds.has(sessionId)) ??
+      offices.find((item) => item.agent === 'claude' && item.sessionIds.has(sessionId)) ??
       offices.find((item) => item.pid === session.pid && !item.leaving) ??
-      addOffice(state, sessionId, session.cwd, session.startedAt);
+      addOffice(state, 'claude', sessionId, session.cwd, session.startedAt);
     if (office.leaving) continue;
     office.sessionIds.add(sessionId);
     useInfo(office, session, now);
@@ -339,10 +374,20 @@ export function applyRegistry(state: VillageState, sessions: Map<string, Registr
 
 // The model and effort of a session's last answer in its transcript.
 export function applyAnswer(state: VillageState, sessionId: string, answer: Answer): void {
-  const office = [...state.offices.values()].find((item) => item.sessionIds.has(sessionId) && !item.leaving);
+  const office = [...state.offices.values()].find(
+    (item) => item.agent === 'claude' && item.sessionIds.has(sessionId) && !item.leaving,
+  );
   if (!office) return;
   if (answer.at > office.modelAt) office.model = answer.model;
   if (answer.at > office.effortAt) office.effort = answer.effort;
+}
+
+export function applyCodexSession(state: VillageState, sessionId: string, title: string, desktop: boolean): void {
+  const office = state.offices.get(officeKey('codex', sessionId));
+  if (!office || office.leaving) return;
+  if (title) office.title = title;
+  office.desktop ||= desktop;
+  office.name = officeName(office);
 }
 
 export function endProcess(state: VillageState, pid: number, now: number): void {
@@ -357,7 +402,8 @@ export function tick(state: VillageState, now: number): void {
       if (now - office.activity.since >= fadeMs) state.offices.delete(key);
       continue;
     }
-    if (office.pid === undefined && now - office.lastEvent >= noPidQuietMs) {
+    const quietLimit = office.agent === 'agy' ? agyQuietMs : noPidQuietMs;
+    if (office.pid === undefined && now - office.lastEvent >= quietLimit) {
       leave(office, now);
       continue;
     }
@@ -370,8 +416,8 @@ export function tick(state: VillageState, now: number): void {
   }
 }
 
-function toHelper({ id, type, activity, errorAt }: HelperState): Helper {
-  return { id, type, activity, errorAt };
+function toHelper({ id, agent, type, activity, errorAt }: HelperState): Helper {
+  return { id, agent, type, activity, errorAt };
 }
 
 // A nested session is a helper named after its session; one that has only arrived rests, as it has no task.
@@ -379,6 +425,7 @@ function nestedHelper(office: OfficeState): Helper {
   const { activity, errorAt } = office;
   return {
     id: office.key,
+    agent: office.agent,
     type: office.name,
     activity: activity.kind === 'arrive' ? { ...activity, kind: 'idle' } : activity,
     errorAt,
@@ -389,9 +436,10 @@ function nestedHelper(office: OfficeState): Helper {
 // in the topmost live office above it, with its own helpers. When that office leaves, it has its own house.
 export function snapshot(state: VillageState, now: number): Village {
   const offices = [...state.offices.values()];
-  const byPid = new Map(
-    offices.flatMap((office) => (office.leaving || office.pid === undefined ? [] : [[office.pid, office] as const])),
-  );
+  const byPid = new Map<number, OfficeState>();
+  for (const office of offices) {
+    if (!office.leaving && office.pid !== undefined) byPid.set(office.pid, office);
+  }
   const houseOf = (office: OfficeState): OfficeState | undefined => {
     const parent = office.parentPid === undefined ? undefined : byPid.get(office.parentPid);
     return parent && (houseOf(parent) ?? parent);
@@ -409,6 +457,7 @@ export function snapshot(state: VillageState, now: number): Village {
     now,
     offices: houses.map((office) => ({
       key: office.key,
+      agent: office.agent,
       name: office.name,
       cwd: office.cwd,
       project: office.project,

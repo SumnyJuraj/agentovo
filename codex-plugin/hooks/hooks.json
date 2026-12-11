@@ -1,0 +1,134 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 1 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 1 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0"
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "curl -fs --max-time 2 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=codex\" || exit 0",
+            "async": true
+          }
+        ]
+      }
+    ]
+  }
+}
