@@ -134,9 +134,10 @@ type Emitter = {
 type Emission = { fx: Fx; dt: number; hx: number; hy: number; sparks: boolean };
 const r = Math.random;
 
-function modelParticles({ fx, dt, hx, hy, sparks }: Emission, { tier, act }: Emitter): void {
-  // Embers rise from the warm aura of the larger Claude looks.
-  if (sparks && tier.aura > 0 && tier.lvl >= 4 && every(fx, 'ember', dt, 0.09)) {
+function modelParticles({ fx, dt, hx, hy, sparks }: Emission, { tier, act, asleep }: Emitter): void {
+  // Embers rise from the warm aura of the larger Claude looks, only while awake.
+  const embers = sparks && tier.aura > 0 && !asleep;
+  if (embers && tier.lvl >= 4 && every(fx, 'ember', dt, 0.09)) {
     const color = r() < 0.6 ? '#ffb347' : '#ff6a2a';
     emit(fx, {
       type: 'spark',
@@ -149,7 +150,7 @@ function modelParticles({ fx, dt, hx, hy, sparks }: Emission, { tier, act }: Emi
       color,
     });
   }
-  if (sparks && tier.aura > 0 && tier.lvl === 3 && every(fx, 'ember', dt, 0.4)) {
+  if (embers && tier.lvl === 3 && every(fx, 'ember', dt, 0.4)) {
     emit(fx, { type: 'spark', x: hx + (r() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   }
   if (act.kind === 'idle' && act.variant === 'celebrate' && every(fx, 'confetti', dt, 0.05)) {

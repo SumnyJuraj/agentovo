@@ -311,7 +311,8 @@ export function drawSprite(g: Ctx, o: Character): void {
   g.translate(0, PH * 0.6 * o.sit);
 
   aura(g, t, k, gy(2));
-  if (k.lvl >= 3) {
+  // The cape hangs to the feet of a standing character and would lie under a sleeping one like a mat.
+  if (k.lvl >= 3 && !o.sleep) {
     // The hem flutters, more while walking.
     const fl = (Math.sin(t * (o.walking ? 9 : 2.4)) * (o.walking ? 2.5 : 1.2)) / PW;
     cape(g, k, [3.6, 14.4, 1.2], [1.7 - fl, 16.3 + fl, 4.7]);
@@ -357,7 +358,7 @@ export function drawSprite(g: Ctx, o: Character): void {
     px(g, 4.7, 1.0, 0.6, 0.16, 'rgba(255,255,255,.75)');
     px(g, 11.7, 1.0, 0.6, 0.16, 'rgba(255,255,255,.75)');
   }
-  if (k.lvl >= 4) halo(g, t, gy(0));
+  if (k.lvl >= 4 && !o.sleep) halo(g, t, gy(0));
   if (o.glasses && k.lvl <= 2) {
     g.strokeStyle = '#6b3f1f';
     g.lineWidth = 0.9;
