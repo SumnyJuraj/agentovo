@@ -11,12 +11,14 @@ import { openBrowser } from './open-browser.ts';
 import { ensurePlugins } from './plugin.ts';
 import { gitProject } from './project.ts';
 import { watchRegistry } from './registry.ts';
-import { lastAnswer, type TranscriptReader, transcriptPath, transcriptReader } from './transcript.ts';
+import { lastAnswer, transcriptEvents, transcriptPath } from './transcript.ts';
+import { watchTranscripts } from './transcript-watch.ts';
 import {
   applyAnswer,
   applyCodexSession,
   applyEvent,
   applyRegistry,
+  applyTranscript,
   createVillage,
   endProcess,
   snapshot,
@@ -50,17 +52,13 @@ type VillageServer = { url: string; hadClient(): boolean; close(): Promise<void>
 export async function startServer({ port }: { port: number }): Promise<VillageServer> {
   const state = createVillage(gitProject);
   let allowedHosts = new Set<string>();
-  const transcripts = new Map<string, { file: string; reader: TranscriptReader }>();
-  // Model and effort come from the transcript's last answer; hooks carry them only on some events.
-  async function readTranscript(sessionId: string, file: string): Promise<void> {
-    let transcript = transcripts.get(sessionId);
-    if (transcript?.file !== file) {
-      transcript = { file, reader: transcriptReader(file) };
-      transcripts.set(sessionId, transcript);
-    }
-    const answer = lastAnswer(await transcript.reader.read());
+  // Claude Code sessions show from their transcripts; hooks, when the plugin runs, show turns sooner.
+  const transcripts = watchTranscripts(({ sessionId, subagent, lines }) => {
+    applyTranscript(state, sessionId, transcriptEvents(lines, sessionId, subagent), Date.now());
+    const answer = subagent ? undefined : lastAnswer(lines);
     if (answer) applyAnswer(state, sessionId, answer);
-  }
+    events.schedule();
+  });
 
   async function receiveHook(req: http.IncomingMessage, res: http.ServerResponse, agent: Agent): Promise<void> {
     const mediaType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase();
@@ -81,7 +79,7 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     }
     const info = agent === 'claude' ? await registry.lookup(event.session_id) : undefined;
     applyEvent(state, event, Date.now(), info, agent);
-    if (agent === 'claude' && event.transcript_path) await readTranscript(event.session_id, event.transcript_path);
+    if (agent === 'claude' && event.transcript_path) await transcripts.read(event.session_id, event.transcript_path);
     if (agent === 'codex' && ['SessionStart', 'UserPromptSubmit', 'Stop'].includes(event.hook_event_name)) {
       const { title, desktop } = await codexSession(event.session_id, event.transcript_path);
       applyCodexSession(state, event.session_id, title, desktop);
@@ -125,11 +123,9 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     (sessions) => {
       applyRegistry(state, sessions, Date.now());
       events.schedule();
-      // A session's registry status changes when it starts or ends a turn, which is when a new answer can appear.
-      const reads = [...sessions].map(([sessionId, session]) =>
-        readTranscript(sessionId, transcripts.get(sessionId)?.file ?? transcriptPath(session.cwd, sessionId)),
-      );
-      void Promise.all(reads).then(events.schedule, console.error);
+      for (const [sessionId, session] of sessions) {
+        void transcripts.read(sessionId, transcriptPath(session.cwd, sessionId)).catch(console.error);
+      }
     },
     (pid) => {
       endProcess(state, pid, Date.now());
@@ -142,13 +138,14 @@ export async function startServer({ port }: { port: number }): Promise<VillageSe
     const sessionIds = new Set(
       [...state.offices.values()].flatMap((office) => (office.agent === 'claude' ? [...office.sessionIds] : [])),
     );
-    for (const sessionId of transcripts.keys()) if (!sessionIds.has(sessionId)) transcripts.delete(sessionId);
+    transcripts.keep(sessionIds);
     events.publish();
   }, tickInterval);
 
   async function close(): Promise<void> {
     clearInterval(ticker);
     registry.close();
+    transcripts.close();
     events.close();
     await vite.close();
     server.closeAllConnections();

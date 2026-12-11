@@ -2,7 +2,7 @@ import type { HookEvent } from '../shared/hook.ts';
 import { baseName } from '../shared/path.ts';
 import type { Activity, ActivityLook, Agent, Helper, Office, Village } from '../shared/village.ts';
 import { toolActivity } from './activity.ts';
-import type { Answer } from './transcript.ts';
+import type { Answer, TranscriptEvent } from './transcript.ts';
 
 // `parentPid` is the nearest Claude Code process above this one in the process tree.
 export type SessionInfo = {
@@ -20,7 +20,7 @@ const fadeMs = 7000;
 const helperQuietMs = 30 * 60 * 1000;
 const agyQuietMs = 30 * 60 * 1000;
 const noPidQuietMs = 3 * 60 * 60 * 1000;
-const finishedToolsKept = 200;
+const toolIdsKept = 200;
 const historySize = 4;
 
 const askingNotifications = [
@@ -39,6 +39,7 @@ type OfficeState = Omit<Office, 'helpers'> &
     pid: number | undefined;
     parentPid: number | undefined;
     sessionIds: Set<string>;
+    startedTools: string[];
     finishedTools: string[];
     lastEvent: number;
     hookSeen: boolean;
@@ -87,6 +88,26 @@ export function applyEvent(
     office.effort = event.effort.level;
     office.effortAt = now;
   }
+  applyToOffice(office, event, now);
+}
+
+// Without hooks the transcript drives the office. With hooks it adds only tools, which pair with the hooks' tools by
+// `tool_use_id`, and subagents; the hooks show turns sooner and permission prompts exactly.
+export function applyTranscript(state: VillageState, sessionId: string, events: TranscriptEvent[], now: number): void {
+  const office = findClaudeOffice(state, sessionId);
+  if (!office || office.leaving) return;
+  for (const { event, at } of events) {
+    const name = event.hook_event_name;
+    const tool = name === 'PreToolUse' || name === 'PostToolUse' || name === 'PostToolUseFailure';
+    if (office.hookSeen && !event.agent_id && !tool) continue;
+    // An interactive session writes two lines at the end of a turn.
+    if (name === 'Stop' && office.activity.kind === 'idle' && office.activity.variant === 'done') continue;
+    applyToOffice(office, event, at);
+  }
+  if (!office.hookSeen) showWaiting(office, now);
+}
+
+function applyToOffice(office: OfficeState, event: HookEvent, now: number): void {
   if (event.agent_id) {
     applyHelperEvent(office, event, event.agent_id, now);
     return;
@@ -172,7 +193,7 @@ function applyHelperEvent(office: OfficeState, event: HookEvent, agentId: string
   if (!helper) {
     // The end of a tool cannot bring back a stopped helper: async hooks can deliver it after `SubagentStop`.
     if (event.hook_event_name === 'PostToolUse' || event.hook_event_name === 'PostToolUseFailure') {
-      rememberFinished(office.finishedTools, event.tool_use_id);
+      remember(office.finishedTools, event.tool_use_id);
       return;
     }
     helper = {
@@ -189,16 +210,20 @@ function applyHelperEvent(office: OfficeState, event: HookEvent, agentId: string
     office.helpers.push(helper);
   }
   helper.lastEvent = now;
+  // A running foreground subagent's transcript does not tell its type; its hooks do.
+  helper.type ||= event.agent_type ?? '';
   applyToolEvent(helper, office, event, now);
 }
 
 // Async hooks arrive out of order, so `PreToolUse` and its `PostToolUse` pair by `tool_use_id`.
-// `office` holds the finished tool ids and the tool count, shared by the office and its helpers.
+// Each tool counts once and ends once, whether hooks, the transcript or both report it. `office` holds the tool ids
+// and the tool count, shared by the office and its helpers.
 function applyToolEvent(actor: Actor, office: OfficeState, event: HookEvent, now: number): void {
   switch (event.hook_event_name) {
     case 'PreToolUse': {
       const id = event.tool_use_id;
-      if (id && office.finishedTools.includes(id)) return;
+      if (id && (office.startedTools.includes(id) || office.finishedTools.includes(id))) return;
+      remember(office.startedTools, id);
       office.tools += 1;
       actor.activeTool = id;
       setActivity(actor, toolActivity(event.tool_name ?? '', event.tool_input ?? {}, now, office.agent));
@@ -207,7 +232,8 @@ function applyToolEvent(actor: Actor, office: OfficeState, event: HookEvent, now
     case 'PostToolUse':
     case 'PostToolUseFailure': {
       const id = event.tool_use_id;
-      rememberFinished(office.finishedTools, id);
+      if (id && office.finishedTools.includes(id)) return;
+      remember(office.finishedTools, id);
       if (
         event.hook_event_name === 'PostToolUseFailure' ||
         event.tool_response?.is_error ||
@@ -227,10 +253,10 @@ function applyToolEvent(actor: Actor, office: OfficeState, event: HookEvent, now
   }
 }
 
-function rememberFinished(finishedTools: string[], id: string | undefined): void {
-  if (!id) return;
-  finishedTools.push(id);
-  if (finishedTools.length > finishedToolsKept) finishedTools.shift();
+function remember(toolIds: string[], id: string | undefined): void {
+  if (!id || toolIds.includes(id)) return;
+  toolIds.push(id);
+  if (toolIds.length > toolIdsKept) toolIds.shift();
 }
 
 function setActivity(actor: Actor, next: Activity): void {
@@ -337,6 +363,7 @@ function addOffice(state: VillageState, agent: Agent, sessionId: string, cwd: st
     pid: undefined,
     parentPid: undefined,
     sessionIds: new Set([sessionId]),
+    startedTools: [],
     finishedTools: [],
     lastEvent: startedAt,
     hookSeen: false,
@@ -360,10 +387,29 @@ export function applyRegistry(state: VillageState, sessions: Map<string, Registr
       addOffice(state, 'claude', sessionId, session.cwd, session.startedAt);
     if (office.leaving) continue;
     office.sessionIds.add(sessionId);
+    const before = office.status;
     useInfo(office, session, now);
-    const kind = session.status === 'idle' ? 'idle' : 'thinking';
-    if (!office.hookSeen && office.activity.kind !== kind) setActivity(office, activity({ kind, variant: '' }, now));
+    if (!office.hookSeen && office.status !== before) followStatus(office, now);
   }
+}
+
+// Without hooks the registry status tells first when a turn starts or ends, and alone when a dialog waits.
+function followStatus(office: OfficeState, now: number): void {
+  const { kind, variant } = office.activity;
+  if (office.status === 'waiting') showWaiting(office, now);
+  else if (office.status === 'idle') {
+    if (kind !== 'idle') setActivity(office, activity({ kind: 'idle', variant: '' }, now));
+  } else if (kind === 'idle' || kind === 'arrive' || variant === 'permission') {
+    setActivity(office, activity({ kind: 'thinking', variant: '' }, now));
+  }
+}
+
+// The registry shows no tool, so the waiting tool is the one running; it shows once the person answers.
+function showWaiting(office: OfficeState, now: number): void {
+  if (office.status !== 'waiting' || office.activity.kind === 'asking') return;
+  const approval = office.activeTool ? office.activity : undefined;
+  setActivity(office, activity({ kind: 'asking', variant: 'permission' }, now));
+  office.approval = approval;
 }
 
 // The model and effort of a session's last answer in its transcript.

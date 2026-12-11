@@ -10,6 +10,7 @@ import { type Village, villageSchema } from '../shared/village.ts';
 // An empty Claude config directory keeps this machine's running sessions out of the village.
 const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-server-'));
 process.env.CLAUDE_CONFIG_DIR = configDir;
+await fs.mkdir(path.join(configDir, 'sessions'));
 const codexHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-codex-'));
 process.env.CODEX_HOME = codexHome;
 
@@ -180,4 +181,61 @@ test('an office takes model and effort from the newest of its transcript and its
   await fs.appendFile(transcript, answer('claude-haiku-4-5-20251001', Date.now() + 1000));
   assert.equal(await post(JSON.stringify({ ...event, hook_event_name: 'Stop' }), headers), 204);
   assert.deepEqual([(await office())?.model, (await office())?.effort], ['claude-haiku-4-5-20251001', null]);
+});
+
+test('a session without hooks shows its tools and subagents from its registry entry and transcripts', async () => {
+  const cwd = '/tmp/meadow';
+  const sessionId = 's4';
+  const folder = path.join(configDir, 'projects', '-tmp-meadow');
+  const transcript = path.join(folder, `${sessionId}.jsonl`);
+  const subagents = path.join(folder, sessionId, 'subagents');
+  const registry = path.join(configDir, 'sessions', `${process.pid}.json`);
+  const line = (fields: Record<string, unknown>) =>
+    `${JSON.stringify({ timestamp: new Date().toISOString(), ...fields })}\n`;
+  const meta = (finished: boolean) => JSON.stringify({ agentType: 'Explore', finished });
+  const office = async () => (await readSnapshot()).offices.find((item) => item.cwd === cwd);
+  // The file watchers deliver changes in their own time.
+  async function settle(check: (current: Awaited<ReturnType<typeof office>>) => boolean): Promise<void> {
+    for (let tries = 0; tries < 60 && !check(await office()); tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.ok(check(await office()));
+  }
+
+  await fs.mkdir(subagents, { recursive: true });
+  await fs.writeFile(
+    transcript,
+    line({ type: 'user', message: { content: 'Plant the beds' } }) +
+      line({
+        type: 'assistant',
+        message: {
+          model: 'claude-opus-5-5',
+          content: [{ type: 'tool_use', id: 'm1', name: 'Edit', input: { file_path: '/tmp/meadow/bed.ts' } }],
+        },
+      }),
+  );
+  const entry = { pid: process.pid, sessionId, cwd, startedAt: Date.now(), status: 'busy' };
+  await fs.writeFile(registry, JSON.stringify(entry));
+  await settle((current) => current?.activity.kind === 'coding' && current.model === 'claude-opus-5-5');
+
+  await fs.writeFile(path.join(subagents, 'agent-x1.meta.json'), meta(false));
+  await fs.writeFile(
+    path.join(subagents, 'agent-x1.jsonl'),
+    line({
+      type: 'assistant',
+      isSidechain: true,
+      message: { content: [{ type: 'tool_use', id: 'x1', name: 'Grep', input: { pattern: 'seeds' } }] },
+    }),
+  );
+  await settle((current) => current?.helpers[0]?.activity.kind === 'searching' && current.tools === 2);
+
+  await fs.writeFile(path.join(subagents, 'agent-x1.meta.json'), meta(true));
+  await fs.appendFile(
+    transcript,
+    line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm1' }] } }) +
+      line({ type: 'system', subtype: 'stop_hook_summary' }),
+  );
+  await settle((current) => current?.helpers.length === 0 && current.activity.variant === 'done');
+  assert.equal((await office())?.tools, 2);
+  await fs.rm(registry);
 });
