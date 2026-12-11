@@ -1,32 +1,40 @@
-import { el } from './panel.ts';
+import { byId, el } from './dom.ts';
 import type { Quality } from './quality.ts';
+import { readStorage, writeStorage } from './storage.ts';
 
 export type { Quality } from './quality.ts';
 
 // Stores each setting in localStorage as `agentovo.<id>`.
-export type Choice<T extends string> = {
+type Choice<T extends string> = {
   id: string;
   label: string;
   choices: readonly (readonly [T, string])[];
-  value: T;
-  set(value: T): void;
+  readonly value: T;
+  set: (value: T) => void;
   onChange(fn: () => void): void;
 };
 
 type Options<T extends string> = readonly [readonly [T, string], ...(readonly [T, string])[]];
 
 function choice<T extends string>(id: string, label: string, choices: Options<T>, fallback = choices[0][0]): Choice<T> {
-  const stored = localStorage.getItem(`agentovo.${id}`);
+  const key = `agentovo.${id}`;
+  let value: T | undefined;
   const listeners: (() => void)[] = [];
   const c: Choice<T> = {
     id,
     label,
     choices,
-    value: choices.find(([v]) => v === stored)?.[0] ?? fallback,
-    set(value) {
-      if (c.value === value) return;
-      c.value = value;
-      localStorage.setItem(`agentovo.${id}`, value);
+    get value() {
+      if (value === undefined) {
+        const stored = readStorage(key);
+        value = choices.find(([option]) => option === stored)?.[0] ?? fallback;
+      }
+      return value;
+    },
+    set(next) {
+      if (c.value === next) return;
+      value = next;
+      writeStorage(key, next);
       for (const fn of listeners) fn();
     },
     onChange(fn) {
@@ -63,20 +71,12 @@ export const quality = choice<Quality>(
   'high',
 );
 
-const SETTINGS: readonly { setting: Choice<string>; inline: boolean }[] = [
-  { setting: grouping, inline: false },
-  { setting: idleHouses, inline: false },
-  { setting: quality, inline: false },
-  { setting: sound, inline: true },
-];
-
 export type Settings = { toggle(open?: boolean): void; readonly open: boolean };
 
 // The gear button in the top-left corner and its settings panel.
 export function createSettings(): Settings {
-  const gear = document.getElementById('gear');
-  const panel = document.getElementById('settings');
-  if (!gear || !panel) throw new Error('#gear or #settings missing in index.html');
+  const gear = byId('gear', HTMLElement);
+  const panel = byId('settings', HTMLElement);
 
   const toggle = (open = panel.hidden) => {
     const focusGear = open || panel.contains(document.activeElement);
@@ -98,33 +98,7 @@ export function createSettings(): Settings {
   head.append(title, shortcut);
 
   const body = el('div', 'settings-body');
-  const rows = SETTINGS.map(({ setting: c, inline }) => {
-    const labelId = `setting-${c.id}`;
-    const group = el('div', inline ? 'choice inline' : 'choice');
-    group.setAttribute('role', 'radiogroup');
-    group.setAttribute('aria-labelledby', labelId);
-
-    const heading = el('span', 'choice-label', c.label);
-    heading.id = labelId;
-
-    const options = el('div', 'choice-options');
-    for (const [value, label] of c.choices) {
-      const input = el('input', '');
-      input.type = 'radio';
-      input.name = c.id;
-      input.value = value;
-      input.checked = c.value === value;
-      input.addEventListener('change', () => c.set(value));
-      const option = el('label', '');
-      option.append(input, el('span', 'choice-tile', label));
-      options.append(option);
-    }
-
-    group.append(heading, options);
-    return group;
-  });
-
-  body.append(...rows);
+  body.append(renderChoice(grouping), renderChoice(idleHouses), renderChoice(quality), renderChoice(sound, true));
   panel.replaceChildren(head, body);
 
   return {
@@ -133,4 +107,30 @@ export function createSettings(): Settings {
       return !panel.hidden;
     },
   };
+}
+
+function renderChoice<T extends string>(c: Choice<T>, inline = false): HTMLElement {
+  const labelId = `setting-${c.id}`;
+  const group = el('div', inline ? 'choice inline' : 'choice');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-labelledby', labelId);
+
+  const heading = el('span', 'choice-label', c.label);
+  heading.id = labelId;
+
+  const options = el('div', 'choice-options');
+  for (const [value, label] of c.choices) {
+    const input = el('input', '');
+    input.type = 'radio';
+    input.name = c.id;
+    input.value = value;
+    input.checked = c.value === value;
+    input.addEventListener('change', () => c.set(value));
+    const option = el('label', '');
+    option.append(input, el('span', 'choice-tile', label));
+    options.append(option);
+  }
+
+  group.append(heading, options);
+  return group;
 }

@@ -1,10 +1,12 @@
+import { readStorage, writeStorage } from './storage.ts';
+
 // The order of the islands that the person sets by dragging, kept in the browser by office key.
 
 const STORE = 'agentovo.order';
 
 export function loadOrder(): string[] {
   try {
-    const keys: unknown = JSON.parse(localStorage.getItem(STORE) ?? '[]');
+    const keys: unknown = JSON.parse(readStorage(STORE) ?? '[]');
     return Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string') : [];
   } catch {
     return [];
@@ -12,7 +14,7 @@ export function loadOrder(): string[] {
 }
 
 export function saveOrder(keys: string[]): void {
-  localStorage.setItem(STORE, JSON.stringify(keys));
+  writeStorage(STORE, JSON.stringify(keys));
 }
 
 // The keys of the present offices: known ones keep their order, unknown ones go at the end by start time.

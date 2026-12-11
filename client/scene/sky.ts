@@ -5,7 +5,7 @@ import { glow, withLighter } from './glow.ts';
 import { rng, TAU } from './math.ts';
 import { drawSkyEvent } from './sky-events.ts';
 
-export type SkyColors = [string, string, string];
+type SkyColors = [string, string, string];
 
 // The sky at one hour of the day; `night` is 0 by day and 1 at night.
 export type Sky = { hour: number; night: number; colors: SkyColors };
@@ -70,7 +70,7 @@ const PUFFS: [number, number, number][] = [
 ];
 
 // With reduced motion the sky holds no events and the cloud word stays whole.
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
+let calm: MediaQueryList | undefined;
 
 let gradKey = '';
 let grad: CanvasGradient | null = null;
@@ -95,6 +95,7 @@ export function drawSky(
   quality: Quality,
 ): void {
   const { hour, night } = sky;
+  calm ??= matchMedia('(prefers-reduced-motion: reduce)');
   const still = calm.matches || quality === 'low';
   g.fillStyle = skyGradient(g, h, sky.colors);
   g.fillRect(0, 0, w, h);
