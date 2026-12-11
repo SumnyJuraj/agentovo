@@ -37,9 +37,9 @@ export function makeDecor(key: string): Decor {
     let u = 2;
     while (u < 35) {
       const w = 2.5 + rand() * 2.5;
-      const bh = 13 + rand() * 7;
-      const c = hsl(rand() * 360, 45 + rand() * 25, 55 + rand() * 15);
-      books.push({ shelf, u, w, h: bh, c });
+      const bh = 13 + rand() * 6;
+      const c = hsl(rand() * 360, 30 + rand() * 25, 44 + rand() * 18);
+      books.push({ shelf, u, w: Math.min(w, 36 - u), h: bh, c });
       u += w + 0.4;
     }
   }

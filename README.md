@@ -59,7 +59,7 @@ The effort level is read from the latest request in the transcript, so `/effort`
 | 🖼️ **Looking at an image / PDF** | Read of an image or PDF | with a magnifier at the easel |
 | 🔎 **Searching** | Grep, Glob, ToolSearch | at the bookshelf with a magnifier |
 | 🔭 **Research** | WebSearch | glasses on, looking through the telescope out of the window |
-| 🌐 **Reading the web** | WebFetch, `curl` | spins the globe |
+| 🌐 **Reading the web** | WebFetch, `curl`, `wget` | looks through the telescope |
 | 💻 **Terminal** | Bash | sits at a retro terminal and types; the green screen shows **its actual command and output** |
 | 🧪 Tests | `npm test`, `pytest`, … | `✓` lines appear on screen (with the occasional red `✗`) |
 | 🌿 Git / 🛫 Push | `git …` / `git push`, `gh pr create` | a branch graph, or a paper plane flying out of the window |
