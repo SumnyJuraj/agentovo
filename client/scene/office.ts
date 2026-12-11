@@ -204,7 +204,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number, state: RoomAct
   const [cx, cy] = pos.at;
   const k = r.tier;
   const cs = CHAR_SCALE * k.size * pos.size;
-  const hasLetter = r.letter?.recipient === sessionKey(o.leadKey) && now < r.letter.until;
+  const hasLetter = r.letter?.recipient === sessionKey(o.lead.key) && now < r.letter.until;
   const ch: Character = {
     t: t + r.decor.phase,
     tier: k,

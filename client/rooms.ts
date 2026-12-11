@@ -28,7 +28,7 @@ import type { PerfMs, WallMs } from './time.ts';
 export type VisualAct = ActivityLook | { kind: 'idle'; variant: 'lounge' | 'rest' | 'celebrate' };
 type ActKey<A extends VisualAct> = A extends VisualAct ? `${A['kind']}/${A['variant']}` : never;
 export type VisualKey = ActKey<VisualAct>;
-type VisualActivity = VisualAct & Pick<Activity, 'since' | 'detail'>;
+export type VisualActivity = VisualAct & Pick<Activity, 'since' | 'detail'>;
 type VisualHelper = Omit<Helper, 'activity'> & { activity: VisualActivity };
 
 // A character on the floor, in tile units. `seat` is the seat it gets on or off, and `seated` how far it has sat
@@ -183,7 +183,7 @@ export function syncRooms(rooms: Map<string, Room>, offices: House[], now: PerfM
       rooms.set(o.key, r);
     }
     if (o.agent !== r.office.agent || o.model !== r.office.model) r.tier = officeTier(o.agent, o.model);
-    if (o.leadKey !== r.office.leadKey) r.helpers.delete(sessionKey(o.leadKey));
+    if (o.lead.key !== r.office.lead.key) r.helpers.delete(sessionKey(o.lead.key));
     r.office = o;
     r.gone = null;
     syncFlights(r, now);
@@ -200,7 +200,7 @@ function syncFlights(r: Room, now: number): void {
   const activities = new Map<string, Activity>();
   for (const p of o.partners) activities.set(sessionKey(p.key), p.activity);
   for (const h of o.helpers) activities.set(helperKey(h.owner, h.id), h.activity);
-  if (!o.leaving) activities.set(sessionKey(o.leadKey), o.activity);
+  if (!o.leaving) activities.set(sessionKey(o.lead.key), o.activity);
   const changes = [...activities].filter(([key, a]) => {
     const seen = r.seen.get(key);
     return a.since !== seen?.since || a.kind !== seen.kind || a.variant !== seen.variant;
@@ -377,9 +377,14 @@ export const isResting = (r: Room): boolean =>
 function activityRank(a: VisualAct): number {
   if (a.kind === 'asking') return 5;
   if (a.kind === 'leave') return 0;
+  if (a.kind === 'arrive') return 3;
   if (a.kind !== 'idle') return 4;
   if (a.variant === 'celebrate' || a.variant === 'error') return 3;
   return isAsleep(a) ? 1 : 2;
+}
+
+export function compareActivities(a: VisualActivity, b: VisualActivity): number {
+  return activityRank(b) - activityRank(a) || b.since - a.since;
 }
 
 export function roomActivity(r: Room) {
@@ -399,10 +404,7 @@ export function roomActivity(r: Room) {
     desk.find(({ activity }) => activity.kind !== 'reading') ??
     desk[0];
   const acts = residents.map(({ activity }) => activity);
-  const status = acts.reduce((a, b) => {
-    const diff = activityRank(b) - activityRank(a);
-    return diff > 0 || (diff === 0 && b.since > a.since) ? b : a;
-  }, r.act);
+  const status = acts.reduce((a, b) => (compareActivities(a, b) > 0 ? b : a), r.act);
   return {
     status,
     monitor: monitor ? { activity: monitor.activity, errorAt: monitor.errorAt } : null,

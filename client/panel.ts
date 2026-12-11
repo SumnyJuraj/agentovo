@@ -2,7 +2,7 @@ import type { Office } from '../shared/village.ts';
 import { el } from './dom.ts';
 import type { House } from './houses.ts';
 import { parseModel } from './model.ts';
-import { visualAct } from './rooms.ts';
+import { compareActivities, type VisualActivity, visualAct } from './rooms.ts';
 import type { WallMs } from './time.ts';
 import { AGENT_NAMES, describe, duration, EFFORT_WORDS } from './words.ts';
 
@@ -21,8 +21,7 @@ function doing(words: string, detail: string): HTMLElement {
 
 const TODO_MARK = { completed: '✓', in_progress: '›', pending: '·' };
 
-function current(o: Office, wall: WallMs): HTMLElement {
-  const act = visualAct(o, wall);
+function current(act: VisualActivity): HTMLElement {
   return doing(describe(act), act.kind === 'idle' || act.kind === 'leave' ? '' : act.detail);
 }
 
@@ -30,25 +29,66 @@ function history(o: Office): HTMLElement[] {
   return o.history.filter((a) => a.since !== o.activity.since).map((a) => doing(describe(a), a.detail));
 }
 
-export function renderPanel(panel: HTMLElement, o: House, wall: WallMs): void {
-  const facts: [string, string][] = [
-    ['Agent', AGENT_NAMES[o.agent]],
-    ['Model', o.model ? parseModel(o.model).label : 'unknown'],
-    ['Effort', o.effort ? EFFORT_WORDS[o.effort] : 'not set'],
+type Fact = [label: string, value: string];
+
+function facts(rows: Fact[]): HTMLElement {
+  const table = el('dl', 'facts');
+  for (const [k, v] of rows) table.append(el('dt', '', k), el('dd', '', v));
+  return table;
+}
+
+function runtimeFacts(o: Office, wall: WallMs): Fact[] {
+  return [
     ['Runs in', o.desktop ? 'the desktop app' : 'a terminal'],
     ['Running for', duration(wall - o.startedAt)],
-    ['Tools used', String(o.tools)],
   ];
-  const table = el('dl', 'facts');
-  for (const [k, v] of facts) table.append(el('dt', '', k), el('dd', '', v));
+}
 
-  const parts: HTMLElement[] = [
-    el('h2', '', o.name),
-    el('div', 'folder', o.cwd),
-    table,
-    section('Now', current(o, wall)),
-  ];
+function sessionList(house: House, wall: WallMs): HTMLElement {
+  const list = el('ul', 'sessions');
+  const sessions = [house.lead, ...house.partners].map((office) => ({ office, act: visualAct(office, wall) }));
+  sessions.sort(
+    (a, b) =>
+      compareActivities(a.act, b.act) ||
+      a.office.startedAt - b.office.startedAt ||
+      a.office.key.localeCompare(b.office.key),
+  );
+  for (const { office, act } of sessions) {
+    const row = el('li', 'session');
+    const model = parseModel(office.model).label || 'Unknown model';
+    const rows = runtimeFacts(office, wall);
+    if (office.effort) rows.unshift(['Effort', EFFORT_WORDS[office.effort]]);
+    row.append(
+      el('h3', '', `${AGENT_NAMES[office.agent]} · ${model}`),
+      el('div', 'folder', office.name),
+      facts(rows),
+      el('h4', '', 'Now'),
+      current(act),
+    );
+    const past = history(office);
+    if (past.length) row.append(el('h4', '', 'Before that'), ...past);
+    list.append(row);
+  }
+  return list;
+}
 
+export function renderPanel(panel: HTMLElement, o: House, wall: WallMs): void {
+  const parts: HTMLElement[] = [el('h2', '', o.name), el('div', 'folder', o.cwd)];
+  const tools: Fact = ['Tools used', String(o.tools)];
+  if (o.partners.length) {
+    parts.push(facts([tools]));
+  } else {
+    parts.push(
+      facts([
+        ['Agent', AGENT_NAMES[o.agent]],
+        ['Model', parseModel(o.model).label || 'unknown'],
+        ['Effort', o.effort ? EFFORT_WORDS[o.effort] : 'not set'],
+        ...runtimeFacts(o, wall),
+        tools,
+      ]),
+      section('Now', current(visualAct(o, wall))),
+    );
+  }
   if (o.todos.length) {
     const done = o.todos.filter((t) => t.status === 'completed').length;
     const list = el('ul', 'todos');
@@ -56,21 +96,11 @@ export function renderPanel(panel: HTMLElement, o: House, wall: WallMs): void {
     parts.push(section(`Todos ${done} of ${o.todos.length}`, list));
   }
 
-  const past = history(o);
-  if (past.length) parts.push(section('Before that', ...past));
-
-  for (const p of o.partners) {
-    const model = parseModel(p.model).label || 'unknown model';
-    const effort = p.effort ? `${EFFORT_WORDS[p.effort]} effort` : 'effort not set';
-    const rows = history(p);
-    parts.push(
-      section(
-        p.name,
-        el('div', 'folder', `${AGENT_NAMES[p.agent]} · ${model} · ${effort}`),
-        current(p, wall),
-        ...(rows.length ? [el('strong', '', 'Before that'), ...rows] : []),
-      ),
-    );
+  if (o.partners.length) {
+    parts.push(sessionList(o, wall));
+  } else {
+    const past = history(o);
+    if (past.length) parts.push(section('Before that', ...past));
   }
 
   if (o.helpers.length) {
