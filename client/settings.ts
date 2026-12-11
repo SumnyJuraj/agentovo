@@ -79,8 +79,10 @@ export function createSettings(): Settings {
   if (!gear || !panel) throw new Error('#gear or #settings missing in index.html');
 
   const toggle = (open = panel.hidden) => {
+    const focusGear = open || panel.contains(document.activeElement);
     panel.hidden = !open;
     gear.setAttribute('aria-expanded', String(open));
+    if (focusGear) gear.focus();
   };
   gear.addEventListener('click', () => toggle());
   addEventListener('pointerdown', (e) => {
@@ -105,7 +107,7 @@ export function createSettings(): Settings {
     const heading = el('span', 'choice-label', c.label);
     heading.id = labelId;
 
-    const track = el('div', 'segment');
+    const options = el('div', 'choice-options');
     for (const [value, label] of c.choices) {
       const input = el('input', '');
       input.type = 'radio';
@@ -114,11 +116,11 @@ export function createSettings(): Settings {
       input.checked = c.value === value;
       input.addEventListener('change', () => c.set(value));
       const option = el('label', '');
-      option.append(input, el('span', 'pill', label));
-      track.append(option);
+      option.append(input, el('span', 'choice-tile', label));
+      options.append(option);
     }
 
-    group.append(heading, track);
+    group.append(heading, options);
     return group;
   });
 

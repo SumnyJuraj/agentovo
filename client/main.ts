@@ -318,6 +318,7 @@ addEventListener('keydown', (e) => {
     else focus(null);
     return;
   }
+  if (e.target instanceof HTMLInputElement && e.target.type === 'radio') return;
   const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
   if (!step || !cam.key) return;
   const keys = [...gridKeys, ...rowKeys];
