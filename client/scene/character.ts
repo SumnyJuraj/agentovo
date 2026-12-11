@@ -1,23 +1,26 @@
 import type { Agent } from '../../shared/village.ts';
-import { parseModel } from '../model.ts';
-import { agyShape, agyTier } from './agy.ts';
+import { isTopModel, parseModel } from '../model.ts';
+import { AGY_TOP, agyTier, argonTier, drawAgy } from './agy.ts';
 import { type Character, charTop, drawSprite, helperTier, type Tier, tierOf } from './claude.ts';
-import { codexShape, codexTier } from './codex.ts';
+import { astraTier, CODEX_TOP, codexTier, drawCodex } from './codex.ts';
 import type { Ctx, Pt } from './iso.ts';
 
-const shapes = { codex: codexShape, agy: agyShape };
-const tiers = { codex: codexTier, agy: agyTier };
+const looks = {
+  codex: { plain: codexTier, top: astraTier, height: CODEX_TOP, draw: drawCodex },
+  agy: { plain: agyTier, top: argonTier, height: AGY_TOP, draw: drawAgy },
+};
 
 export function officeTier(agent: Agent, model: string): Tier {
-  return agent === 'claude' ? tierOf(parseModel(model).family) : tiers[agent];
+  if (agent === 'claude') return tierOf(parseModel(model).family);
+  return isTopModel(agent, model) ? looks[agent].top : looks[agent].plain;
 }
 
 export function companionTier(agent: Agent, type: string, size: number): Tier {
-  return agent === 'claude' ? helperTier(type, size) : { ...tiers[agent], size };
+  return agent === 'claude' ? helperTier(type, size) : { ...looks[agent].plain, size };
 }
 
 export function characterTop(agent: Agent, tier: Tier, sit: number): number {
-  const top = agent === 'claude' ? charTop(tier) : shapes[agent].top;
+  const top = agent === 'claude' ? charTop(tier) : looks[agent].height;
   return top + (tier.lvl >= 4 ? 7 * (1 - sit) : 0);
 }
 
@@ -25,6 +28,7 @@ export function drawCharacter(g: Ctx, agent: Agent, character: Character, [x, y]
   g.save();
   g.translate(x, y);
   g.scale(scale, scale);
-  drawSprite(g, character, agent === 'claude' ? undefined : shapes[agent]);
+  if (agent === 'claude') drawSprite(g, character);
+  else looks[agent].draw(g, character);
   g.restore();
 }

@@ -1,7 +1,7 @@
 import { QUALITY, type Quality } from '../quality.ts';
 import type { VisualAct } from '../rooms.ts';
 import type { Facing } from '../stations.ts';
-import type { TierLevel } from './claude.ts';
+import type { Tier } from './claude.ts';
 import { type HexColor, hsl, rgba } from './color.ts';
 import { glow, star4 } from './glow.ts';
 import { type Ctx, P, SANS } from './iso.ts';
@@ -128,14 +128,15 @@ type Emitter = {
   walking: boolean;
   face: Facing;
   asleep: boolean;
-  tier: TierLevel;
+  tier: Tier;
 };
 
 type Emission = { fx: Fx; dt: number; hx: number; hy: number; sparks: boolean };
 const r = Math.random;
 
 function modelParticles({ fx, dt, hx, hy, sparks }: Emission, { tier, act }: Emitter): void {
-  if (sparks && tier >= 4 && every(fx, 'ember', dt, 0.09)) {
+  // Embers rise from the warm aura of the larger Claude looks.
+  if (sparks && tier.aura > 0 && tier.lvl >= 4 && every(fx, 'ember', dt, 0.09)) {
     const color = r() < 0.6 ? '#ffb347' : '#ff6a2a';
     emit(fx, {
       type: 'spark',
@@ -148,7 +149,7 @@ function modelParticles({ fx, dt, hx, hy, sparks }: Emission, { tier, act }: Emi
       color,
     });
   }
-  if (sparks && tier === 3 && every(fx, 'ember', dt, 0.4)) {
+  if (sparks && tier.aura > 0 && tier.lvl === 3 && every(fx, 'ember', dt, 0.4)) {
     emit(fx, { type: 'spark', x: hx + (r() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   }
   if (act.kind === 'idle' && act.variant === 'celebrate' && every(fx, 'confetti', dt, 0.05)) {
@@ -164,7 +165,7 @@ function modelParticles({ fx, dt, hx, hy, sparks }: Emission, { tier, act }: Emi
       color: hsl(r() * 360, 85, 65),
     });
   }
-  if (tier === 1 && every(fx, 'petal', dt, 1.6)) {
+  if (tier.lvl === 1 && every(fx, 'petal', dt, 1.6)) {
     emit(fx, {
       type: 'text',
       text: '✿',

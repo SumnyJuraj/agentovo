@@ -169,7 +169,7 @@ export function stepOfficeParticles(r: Room, f: Frame): void {
   const resting = !r.walking && isAsleep(a);
   emitters(
     r.fx,
-    { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl },
+    { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k },
     f.dt,
     x,
     y - 13 * cs,
