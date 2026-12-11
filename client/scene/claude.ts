@@ -10,7 +10,8 @@ import { held } from './props.ts';
 // Grid 18 x 5: body x3-14 (rows 0-3), eyes at x5 and x12 in row 1, arms x1-2 and x15-16 in row 2, legs x4, x6, x11, x13.
 const PW = 2.5;
 const PH = 5;
-const DEPTH = 2.2;
+// How far the dark copy behind the front sticks out: half a pixel, a thin edge that stays on the body.
+const DEPTH = PW / 2;
 type Rect = [number, number, number, number];
 const BODY: Rect[] = [
   [3, 0, 12, 1],
