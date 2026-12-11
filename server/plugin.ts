@@ -142,9 +142,10 @@ async function ensureCodexPlugin(): Promise<void> {
   if (!marketplace || source !== repoRoot) {
     await commandOutput('codex', ['plugin', 'marketplace', 'add', repoRoot]);
   }
-  if ((await installedCodexPlugin())?.enabled) return;
+  const installed = await installedCodexPlugin();
+  // Codex runs a copy of the plugin, so every start copies the repo's current files again.
   await commandOutput('codex', ['plugin', 'add', PLUGIN]);
-  console.log('Trust the Agentovo hooks once in Codex /hooks or in desktop Settings > Hooks.');
+  if (!installed?.enabled) console.log('Trust the Agentovo hooks once in Codex /hooks or in desktop Settings > Hooks.');
 }
 
 async function removeCodexPlugin(): Promise<void> {
@@ -161,9 +162,10 @@ async function agyPlugin() {
 
 async function ensureAgyPlugin(): Promise<void> {
   const plugin = await agyPlugin();
-  if (plugin === undefined || plugin?.enabled) return;
-  if (plugin) await commandOutput('agy', ['plugin', 'enable', MARKETPLACE]);
-  else await commandOutput('agy', ['plugin', 'install', path.join(repoRoot, 'agy-plugin')]);
+  if (plugin === undefined) return;
+  // agy runs a copy of the plugin, so every start copies the repo's current files again; the copy keeps its enabled state.
+  await commandOutput('agy', ['plugin', 'install', path.join(repoRoot, 'agy-plugin')]);
+  if (plugin && !plugin.enabled) await commandOutput('agy', ['plugin', 'enable', MARKETPLACE]);
 }
 
 async function removeAgyPlugin(): Promise<void> {
