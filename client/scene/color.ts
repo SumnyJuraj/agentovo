@@ -1,3 +1,5 @@
+export type HexColor = `#${string}`;
+
 type Rgb = [number, number, number];
 
 const rgbCache = new Map<string, Rgb>();
@@ -5,6 +7,7 @@ const rgbCache = new Map<string, Rgb>();
 function hex2rgb(hex: string): Rgb {
   const hit = rgbCache.get(hex);
   if (hit) return hit;
+  if (!/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex)) throw new Error(`Invalid hex color: ${hex}`);
   let h = hex.slice(1);
   if (h.length === 3) h = `${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`;
   const n = Number.parseInt(h, 16);
@@ -14,7 +17,7 @@ function hex2rgb(hex: string): Rgb {
   return rgb;
 }
 
-const rgb2hex = (r: number, g: number, b: number): string =>
+const rgb2hex = (r: number, g: number, b: number): HexColor =>
   `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
 
 const mixCache = new Map<string, string>();
@@ -38,7 +41,7 @@ export function mix(a: string, b: string, t: number): string {
 export const lt = (c: string, t: number): string => mix(c, '#ffffff', t);
 export const dk = (c: string, t: number): string => mix(c, '#1a0f24', t);
 
-export function hsl(hue: number, sat: number, light: number): string {
+export function hsl(hue: number, sat: number, light: number): HexColor {
   const h = ((hue % 360) + 360) % 360;
   const s = sat / 100;
   const l = light / 100;

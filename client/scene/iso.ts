@@ -4,8 +4,8 @@ export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 export type Pt = [number, number];
 
 // Tile width and height in pixels, room size in tiles, wall height, island margin in tiles.
-export const TW = 32;
-export const TH = 16;
+const TW = 32;
+const TH = 16;
 export const N = 10;
 export const WH = 118;
 export const M = 0.9;
@@ -30,7 +30,7 @@ export function poly(g: Ctx, pts: Pt[], fill: string, stroke: string, lw = 1): v
   g.stroke();
 }
 
-export type BoxColors = { top: string; py: string; px: string };
+type BoxColors = { top: string; py: string; px: string };
 
 const OUT = 'rgba(70,40,50,.28)';
 

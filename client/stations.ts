@@ -1,4 +1,5 @@
-import type { Activity, ActivityKind } from '../shared/village.ts';
+import type { ActivityKind } from '../shared/village.ts';
+import type { VisualAct, VisualKey } from './rooms.ts';
 import { P } from './scene/iso.ts';
 
 export type Pose =
@@ -26,16 +27,16 @@ export type Seat = { x: number; y: number; z: number; back: boolean };
 // A place in the room in tile units. `face` 1 looks to the right wall, -1 to the left wall.
 // `seat` is the seat a character gets on from there. `wander` walks around the room.
 // `side` is a second spot next to it, where a helper stands when the first is held.
-export type Station = {
+export type Facing = 1 | -1;
+
+type Station = {
   x: number;
   y: number;
   side: [number, number];
-  face: 1 | -1;
+  face: Facing;
   pose: Pose;
-  seat?: Seat;
   glasses?: boolean;
-  wander?: boolean;
-};
+} & ({ seat: Seat; wander?: never } | { seat?: never; wander: true } | { seat?: never; wander?: never });
 
 export const CHAIR: Seat = { x: 1.75, y: 5.3, z: 30, back: true };
 
@@ -66,23 +67,25 @@ const LOUNGE: Station = { x: 6.5, y: 7.1, side: [7.6, 8.5], face: -1, pose: 'boo
 // Variants that act elsewhere or in another pose than their kind. `idle/lounge` waits for the first task,
 // `idle/rest` waits for the next task, and `idle/celebrate` cheers for a finished turn; the client derives all
 // three from the time (see `rooms.ts`).
-const VARIANTS: Record<string, Station> = {
-  'reading/image': { x: 9.0, y: 4.75, side: [7.1, 5.5], face: 1, pose: 'magnify', glasses: true },
-  'terminal/watch': { ...PC, pose: 'still' },
-  'terminal/stop': { ...PC, pose: 'tap' },
-  'planning/read': { ...ST.planning, pose: 'look' },
-  'asking/plan': { ...ST.planning, pose: 'point' },
-  'idle/lounge': LOUNGE,
-  'idle/rest': LOUNGE,
-  'idle/celebrate': { x: 4.8, y: 6.2, side: [6.1, 4.9], face: 1, pose: 'cheer' },
-};
+const VARIANTS = new Map<string, Station>(
+  Object.entries({
+    'reading/image': { x: 9.0, y: 4.75, side: [7.1, 5.5], face: 1, pose: 'magnify', glasses: true },
+    'terminal/watch': { ...PC, pose: 'still' },
+    'terminal/stop': { ...PC, pose: 'tap' },
+    'planning/read': { ...ST.planning, pose: 'look' },
+    'asking/plan': { ...ST.planning, pose: 'point' },
+    'idle/lounge': LOUNGE,
+    'idle/rest': LOUNGE,
+    'idle/celebrate': { x: 4.8, y: 6.2, side: [6.1, 4.9], face: 1, pose: 'cheer' },
+  } satisfies Partial<Record<VisualKey, Station>>),
+);
 
-export function stationFor(a: Pick<Activity, 'kind' | 'variant'>): Station {
-  return VARIANTS[`${a.kind}/${a.variant}`] ?? ST[a.kind];
+export function stationFor(a: VisualAct): Station {
+  return VARIANTS.get(`${a.kind}/${a.variant}`) ?? ST[a.kind];
 }
 
 // Where a character stands, and the seat it gets on from there: tile position, facing and the seat.
-export type Place = { x: number; y: number; face: 1 | -1; seat: Seat | null };
+export type Place = { x: number; y: number; face: Facing; seat: Seat | null };
 
 // The station's own spot, with its seat.
 export const ownPlace = (st: Station): Place => ({ x: st.x, y: st.y, face: st.face, seat: st.seat ?? null });
@@ -129,7 +132,7 @@ export function clearance(a: Body, b: Body): number {
 export function helperPlaces(main: Body): (st: Station, size: number) => Place {
   const held: Body[] = [main];
   return (st, size) => {
-    const toward = (x: number, y: number): 1 | -1 => (st.x - st.y >= x - y ? 1 : -1);
+    const toward = (x: number, y: number): Facing => (st.x - st.y >= x - y ? 1 : -1);
     const spots: Place[] = [
       ownPlace(st),
       { x: st.side[0], y: st.side[1], face: st.face, seat: null },

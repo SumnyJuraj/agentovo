@@ -1,3 +1,4 @@
+import { context2d } from '../dom.ts';
 import { mix, rgba } from './color.ts';
 import { clamp, rng, TAU } from './math.ts';
 import type { Sky } from './sky.ts';
@@ -21,14 +22,12 @@ const calmWords = new Map<string, OffscreenCanvas>();
 
 // Puffs on a jittered grid inside the letters; puffs on a top edge are larger, for the bumpy top of a cloud.
 function sample(): Lettering {
-  const probe = new OffscreenCanvas(1, 1).getContext('2d');
-  if (!probe) throw new Error('2d context unavailable');
+  const probe = context2d(new OffscreenCanvas(1, 1).getContext('2d'));
   probe.font = FONT;
   probe.letterSpacing = SPACING;
   const w = Math.ceil(probe.measureText(WORD).width) + 4 * STEP;
   const c = new OffscreenCanvas(w, SAMPLE);
-  const g = c.getContext('2d');
-  if (!g) throw new Error('2d context unavailable');
+  const g = context2d(c.getContext('2d'));
   g.font = FONT;
   g.letterSpacing = SPACING;
   g.fillText(WORD, 2 * STEP, SAMPLE * 0.72);

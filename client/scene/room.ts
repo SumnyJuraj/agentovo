@@ -253,9 +253,9 @@ function drawTodos(g: Ctx, todos: Todo[]): void {
   g.fillRect(bu + 3, bz + 3, ((bw - 6) * done) / todos.length, 2.4);
 }
 
-export type WallState = { todos: Todo[]; portal: number; clock: Date };
+type WallState = { todos: Todo[]; portal: number; clock: Date };
 
-export function drawWallsLive(g: Ctx, t: number, s: WallState): void {
+function drawClockHands(g: Ctx, d: Date): void {
   g.save();
   planeX(g, 0, N);
   const { u: cu, z: cz } = CLOCK;
@@ -268,26 +268,27 @@ export function drawWallsLive(g: Ctx, t: number, s: WallState): void {
     g.lineTo(cu + Math.sin(ang) * len, cz + Math.cos(ang) * len);
     g.stroke();
   };
-  const d = s.clock;
   hand((((d.getHours() % 12) + d.getMinutes() / 60) / 12) * TAU, 4.5, 1.4);
   hand((d.getMinutes() / 60) * TAU, 6.5, 1);
   g.strokeStyle = '#e0435a';
   hand((d.getSeconds() / 60) * TAU, 6.5, 0.5);
   g.lineCap = 'butt';
   g.restore();
+}
 
-  g.save();
-  planeY(g, 0, 0);
+function drawChalkboard(g: Ctx, todos: Todo[]): void {
   const { u: bu, w: bw, z: bz, h: bh } = BOARD;
   g.fillStyle = T('#9c6b45');
   g.fillRect(bu - 3, bz - 3, bw + 6, bh + 6);
   g.fillStyle = T('#2f5249');
   g.fillRect(bu, bz, bw, bh);
   ptext(g, 'TASKS', bu + bw / 2, bz + bh - 8, `700 5.5px ${SANS}`, CHALK, 'center');
-  drawTodos(g, s.todos);
+  drawTodos(g, todos);
   g.fillStyle = T('#8a5a35');
   g.fillRect(bu - 4, bz - 6, bw + 8, 3);
+}
 
+function drawPortal(g: Ctx, t: number, portal: number): void {
   const { c: pc, z: pz } = PORTAL;
   portalArch(g, 16, 16);
   g.fillStyle = T('#8d8aa6');
@@ -312,11 +313,11 @@ export function drawWallsLive(g: Ctx, t: number, s: WallState): void {
   g.save();
   portalArch(g, 11, 11);
   g.clip();
-  g.fillStyle = portalGradient(g, s.portal);
+  g.fillStyle = portalGradient(g, portal);
   g.fillRect(pc - 12, 0, 24, 70);
-  g.strokeStyle = `rgba(230,210,255,${0.35 + 0.5 * s.portal})`;
+  g.strokeStyle = `rgba(230,210,255,${0.35 + 0.5 * portal})`;
   g.lineWidth = 1.2;
-  const sp = t * (0.8 + s.portal * 3);
+  const sp = t * (0.8 + portal * 3);
   for (let k = 0; k < 4; k++) {
     g.beginPath();
     for (let i = 0; i < 25; i++) {
@@ -327,5 +328,13 @@ export function drawWallsLive(g: Ctx, t: number, s: WallState): void {
     g.stroke();
   }
   g.restore();
+}
+
+export function drawWallsLive(g: Ctx, t: number, { clock, todos, portal }: WallState): void {
+  drawClockHands(g, clock);
+  g.save();
+  planeY(g, 0, 0);
+  drawChalkboard(g, todos);
+  drawPortal(g, t, portal);
   g.restore();
 }

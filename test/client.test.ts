@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { groupHouses } from '../client/houses.ts';
 import { grid, ISLAND, row, type Spot, villageBox } from '../client/layout.ts';
 import { parseModel } from '../client/model.ts';
 import { arrange, moveTo } from '../client/order.ts';
+import { isResting, type Room, syncRooms, updateRoom, visualAct } from '../client/rooms.ts';
 import { crossfadeLoop } from '../client/sound.ts';
 import { bodyAt, clearance, helperPlaces, helperSize, ownPlace, stationFor } from '../client/stations.ts';
+import { perfTime, wallTime } from '../client/time.ts';
+import type { Office } from '../shared/village.ts';
 
 test('model id gives the family and label of the look', () => {
   const cases: [string, string, string][] = [
@@ -87,4 +91,45 @@ test('crossfadeLoop strips edge padding and wraps cleanly with no jump', () => {
   assert.ok(out.length > sr * 7 && out.length < total);
   assert.ok(Math.abs(first - last) < 0.05, `wrap jump too large: ${Math.abs(first - last)}`);
   for (let i = 0; i < sr; i++) assert.ok(Math.abs(out[i] ?? 0) <= 1.5);
+});
+
+test('a project house rests when its last working session finishes', () => {
+  const wall = wallTime();
+  const idle: Office['activity'] = { kind: 'idle', variant: '', detail: '', since: wall };
+  const working: Office['activity'] = { kind: 'thinking', variant: '', detail: '', since: wall };
+  const lead: Office = {
+    key: 'lead',
+    agent: 'claude',
+    name: 'Lead',
+    cwd: '/garden',
+    project: '/garden',
+    desktop: false,
+    startedAt: wall - 100,
+    model: '',
+    effort: null,
+    activity: idle,
+    errorAt: null,
+    todos: [],
+    helpers: [],
+    history: [],
+    leaving: false,
+    tools: 2,
+  };
+  const partner: Office = { ...lead, key: 'partner', startedAt: wall, activity: working, tools: 3 };
+  const rooms = new Map<string, Room>();
+  const perf = perfTime(0);
+  const houses = groupHouses([partner, lead], true);
+  assert.equal(houses.length, 1);
+  assert.equal(houses[0]?.key, 'project:/garden');
+  assert.equal(houses[0]?.tools, 5);
+  syncRooms(rooms, houses, perf, 'low');
+  const room = rooms.get('project:/garden') ?? assert.fail('missing project house');
+  updateRoom(room, 0, perf, wall, 'low');
+  assert.equal(isResting(room), false);
+
+  const done: Office['activity'] = { kind: 'idle', variant: 'done', detail: '', since: wall };
+  assert.deepEqual(visualAct({ ...lead, activity: done }, wall), { kind: 'idle', variant: 'celebrate' });
+  syncRooms(rooms, groupHouses([lead, { ...partner, activity: done }], true), perf, 'low');
+  updateRoom(room, 0, perf, wall, 'low');
+  assert.equal(isResting(room), true);
 });

@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
+import { gitProject } from '../server/project.ts';
+import { nearestAncestors, watchRegistry } from '../server/registry.ts';
 import type { RegistrySession } from '../server/village.ts';
 
 const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-registry-'));
 process.env.CLAUDE_CONFIG_DIR = configDir;
-const { nearestAncestors, watchRegistry } = await import('../server/registry.ts');
+after(() => fs.rm(configDir, { recursive: true, force: true }));
 
-test('registry reads valid files of live processes and skips the rest', async () => {
+test('registry reads valid files of live processes and skips the rest', async (t) => {
   const sessionsDir = path.join(configDir, 'sessions');
   await fs.mkdir(sessionsDir);
   const live = {
@@ -19,6 +21,7 @@ test('registry reads valid files of live processes and skips the rest', async ()
     startedAt: 1000,
     entrypoint: 'claude-desktop',
     name: 'Garden plan',
+    nameSource: 'derived',
     status: 'busy',
   };
   await fs.writeFile(path.join(sessionsDir, `${process.pid}.json`), JSON.stringify(live));
@@ -26,25 +29,28 @@ test('registry reads valid files of live processes and skips the rest', async ()
   await fs.writeFile(path.join(sessionsDir, '12.json'), '{"pid":12,');
 
   let seen = new Map<string, RegistrySession>();
+  const ended: number[] = [];
   const registry = watchRegistry(
     (sessions) => {
       seen = sessions;
     },
-    () => {},
+    (pid) => ended.push(pid),
   );
-  registry.close();
-
+  t.after(() => registry.close());
+  const found = await registry.lookup('live');
   const expected = {
     pid: process.pid,
     parentPid: undefined,
-    name: 'Garden plan',
+    name: '',
     desktop: true,
     status: 'busy',
     cwd: '/tmp/garden',
   };
   assert.deepEqual([...seen.keys()], ['live']);
-  assert.deepEqual(registry.lookup('live'), { ...expected, startedAt: 1000 });
-  assert.equal(registry.lookup('unknown'), undefined);
+  assert.deepEqual(found, { ...expected, startedAt: 1000 });
+  await fs.unlink(path.join(sessionsDir, `${process.pid}.json`));
+  assert.equal(await registry.lookup('unknown'), undefined);
+  assert.deepEqual(ended, [process.pid]);
 });
 
 test('each tracked process finds the nearest tracked process above it', () => {
@@ -67,4 +73,20 @@ test('each tracked process finds the nearest tracked process above it', () => {
       [30, 20],
     ],
   );
+});
+
+test('linked worktrees use the main project folder and broken git pointers use their own folder', async () => {
+  const main = path.join(configDir, 'main');
+  const tree = path.join(configDir, 'worktree');
+  const metadata = path.join(main, '.git', 'worktrees', 'worktree');
+  const child = path.join(tree, 'src');
+  await fs.mkdir(metadata, { recursive: true });
+  await fs.mkdir(child, { recursive: true });
+  await fs.writeFile(path.join(tree, '.git'), `gitdir: ${metadata}\n`);
+  await fs.writeFile(path.join(metadata, 'commondir'), '../..\n');
+  assert.equal(gitProject(child), main);
+  const broken = path.join(configDir, 'broken');
+  await fs.mkdir(broken);
+  await fs.writeFile(path.join(broken, '.git'), 'gitdir: missing\n');
+  assert.equal(gitProject(broken), broken);
 });

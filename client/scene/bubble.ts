@@ -1,16 +1,16 @@
-import type { Activity } from '../../shared/village.ts';
+import type { VisualAct } from '../rooms.ts';
 import { addGlow } from './glow.ts';
 import { type Ctx, rrect, SANS } from './iso.ts';
 import { TAU } from './math.ts';
 
-export type BubbleKind = 'thinking' | 'question' | 'permission' | 'error';
+type BubbleKind = 'thinking' | 'question' | 'permission' | 'error';
 
 export const ERROR_MS = 3000;
 
 // The bubble a character shows: waiting wins over a recent error, an error over thinking.
-export function bubbleFor(act: Pick<Activity, 'kind' | 'variant'>, errorAt: number, wall: number): BubbleKind | null {
+export function bubbleFor(act: VisualAct, errorAt: number | null, wall: number): BubbleKind | null {
   if (act.kind === 'asking') return act.variant === 'permission' ? 'permission' : 'question';
-  if (wall - errorAt < ERROR_MS) return 'error';
+  if (errorAt !== null && wall - errorAt < ERROR_MS) return 'error';
   if (act.kind === 'thinking') return 'thinking';
   return null;
 }
@@ -37,14 +37,15 @@ export function drawBubble(g: Ctx, kind: BubbleKind, x: number, y: number, t: nu
       g.fill();
     }
     g.fillStyle = '#8a6c9a';
+    const alpha = g.globalAlpha;
     for (let i = 0; i < 3; i++) {
-      const p = (t * 2.5 - i * 0.3) % 1.5;
-      g.globalAlpha = p < 0.75 ? 1 : 0.3;
+      const p = (((t * 2.5 - i * 0.3) % 1.5) + 1.5) % 1.5;
+      g.globalAlpha = alpha * (p < 0.75 ? 1 : 0.3);
       g.beginPath();
       g.arc(x + 1 + i * 6, by - 13, 1.6, 0, TAU);
       g.fill();
     }
-    g.globalAlpha = 1;
+    g.globalAlpha = alpha;
     return;
   }
   if (kind === 'error') {

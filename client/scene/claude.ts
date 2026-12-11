@@ -1,5 +1,5 @@
 import type { Family } from '../model.ts';
-import type { Pose } from '../stations.ts';
+import type { Facing, Pose } from '../stations.ts';
 import { dk, hsl, light, lt, T } from './color.ts';
 import { addGlow, glow, star4 } from './glow.ts';
 import { type Ctx, type Pt, path, poly } from './iso.ts';
@@ -34,7 +34,8 @@ const LEGS: Span[] = [
 export const CHAR_SCALE = 1.55;
 
 // One model look. `lvl`: 1 Haiku, 2 Sonnet, 3 Opus, 4 Fable and Mythos.
-export type Tier = { lvl: number; size: number; col: string; aura: number };
+export type TierLevel = 1 | 2 | 3 | 4;
+export type Tier = { lvl: TierLevel; size: number; col: string; aura: number };
 
 const TIERS: Record<Family, Tier> = {
   haiku: { lvl: 1, size: 0.82, col: '#E38A69', aura: 0 },
@@ -276,7 +277,7 @@ export type Character = {
   tier: Tier;
   seed: number;
   pose: Pose;
-  face: number;
+  face: Facing;
   walking: boolean;
   // How far it has sat down: 0 stands, 1 sits with its legs folded.
   sit: number;
@@ -359,12 +360,10 @@ export function drawSprite(g: Ctx, o: Character, shape?: SpriteShape): void {
 
   if (k.lvl === 1) {
     sprout(g, t);
-    // Pink cheeks.
     px(g, 3.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)');
     px(g, 13.4, 1.62, 1.2, 0.26, 'rgba(255,110,130,.55)');
   }
   if (k.lvl === 3 && !o.sleep) {
-    // Pixel sunglasses.
     px(g, 4, 0.85, 10, 0.18, '#120c16');
     px(g, 4.3, 0.85, 2.4, 0.95, '#120c16');
     px(g, 11.3, 0.85, 2.4, 0.95, '#120c16');
@@ -373,7 +372,6 @@ export function drawSprite(g: Ctx, o: Character, shape?: SpriteShape): void {
   }
   if (k.lvl >= 4) halo(g, t, gy(0));
   if (o.glasses && k.lvl <= 2) {
-    // Reading glasses.
     g.strokeStyle = '#6b3f1f';
     g.lineWidth = 0.9;
     g.strokeRect(gx(4.6), gy(0.8), 1.8 * PW, 1.4 * PH);

@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
 import { claudeDir } from './claude-dir.ts';
+import { hasErrorCode } from './errors.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
@@ -23,7 +24,7 @@ async function readSettings(settingsPath: string): Promise<Settings> {
   try {
     return settingsSchema.parse(JSON.parse(await readFile(settingsPath, 'utf8')));
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};
+    if (hasErrorCode(error, 'ENOENT')) return {};
     throw error;
   }
 }
@@ -88,7 +89,7 @@ function printManualSteps(root: string): void {
 }
 
 export async function ensurePlugin(): Promise<void> {
-  const settings = await readSettings(path.join(claudeDir, 'settings.json'));
+  const settings = await readSettings(path.join(claudeDir(), 'settings.json'));
   if (hasRegistration(settings, repoRoot)) return;
 
   const entry = marketplaceEntry(settings);
@@ -103,8 +104,8 @@ export async function ensurePlugin(): Promise<void> {
   console.log('Agentovo plugin installed. Running sessions need /reload-plugins.');
 }
 
-export async function removePlugin(): Promise<void> {
-  const settings = await readSettings(path.join(claudeDir, 'settings.json'));
+async function removePlugin(): Promise<void> {
+  const settings = await readSettings(path.join(claudeDir(), 'settings.json'));
   if (marketplaceEntry(settings) === undefined) return;
   if (!(await claudeOrThrow(['plugin', 'marketplace', 'remove', MARKETPLACE]))) {
     console.log(`claude not found. In a Claude Code session run: /plugin marketplace remove ${MARKETPLACE}`);

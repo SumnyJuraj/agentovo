@@ -1,18 +1,8 @@
+import { el } from './dom.ts';
 import type { House } from './houses.ts';
 import { parseModel } from './model.ts';
-import type { Act } from './rooms.ts';
+import type { VisualAct } from './rooms.ts';
 import { describe, duration, EFFORT_WORDS } from './words.ts';
-
-export function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text = '',
-): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = className;
-  e.textContent = text;
-  return e;
-}
 
 function section(title: string, ...rows: HTMLElement[]): HTMLElement {
   const s = el('section', '');
@@ -30,7 +20,7 @@ function doing(words: string, detail: string): HTMLElement {
 const TODO_MARK = { completed: '✓', in_progress: '›', pending: '·' } as const;
 
 // Everything known about one office, for the side panel of a zoomed room. `act` is what its character acts out.
-export function renderPanel(panel: HTMLElement, o: House, act: Act, wall: number): void {
+export function renderPanel(panel: HTMLElement, o: House, act: VisualAct, wall: number): void {
   const facts: [string, string][] = [
     ['Model', o.model ? parseModel(o.model).label : 'unknown'],
     ['Effort', o.effort ? EFFORT_WORDS[o.effort] : 'not set'],

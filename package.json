@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "node --watch-path=server --watch-path=shared server/main.ts",
     "unhook": "node server/plugin.ts",
-    "check": "tsc && biome check . && node --test \"test/**/*.test.ts\""
+    "check": "tsc -b && biome check . && node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
     "zod": "^4.6.7"

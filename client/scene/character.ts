@@ -3,7 +3,7 @@ import { parseModel } from '../model.ts';
 import { agyShape, agyTier } from './agy.ts';
 import { type Character, charTop, drawSprite, helperTier, type Tier, tierOf } from './claude.ts';
 import { codexShape, codexTier } from './codex.ts';
-import type { Ctx } from './iso.ts';
+import type { Ctx, Pt } from './iso.ts';
 
 const shapes = { codex: codexShape, agy: agyShape };
 const tiers = { codex: codexTier, agy: agyTier };
@@ -20,6 +20,10 @@ export function characterTop(agent: Agent, tier: Tier): number {
   return agent === 'claude' ? charTop(tier) : shapes[agent].top;
 }
 
-export function drawCharacter(g: Ctx, agent: Agent, character: Character): void {
+export function drawCharacter(g: Ctx, agent: Agent, character: Character, [x, y]: Pt, scale: number): void {
+  g.save();
+  g.translate(x, y);
+  g.scale(scale, scale);
   drawSprite(g, character, agent === 'claude' ? undefined : shapes[agent]);
+  g.restore();
 }

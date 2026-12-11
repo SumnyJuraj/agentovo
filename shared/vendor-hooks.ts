@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { HookEvent } from './hook.ts';
+import { type HookEvent, parseHookEvent } from './hook.ts';
 
 const nullableText = z
   .string()
@@ -27,7 +27,7 @@ const codexSchema = z.object({
 export function parseCodexHook(json: unknown): HookEvent {
   const { success, ...event } = codexSchema.parse(json);
   if (success === false) event.tool_response = { is_error: true };
-  return event;
+  return parseHookEvent(event);
 }
 
 const agySchema = z.object({
@@ -84,7 +84,7 @@ export function parseAgyHook(json: unknown): HookEvent {
   const helper = root !== event.conversationId;
   const tool = event.toolCall;
   const mcp = tool?.name === 'call_mcp_tool' ? mcpArgs.safeParse(tool.args) : undefined;
-  return {
+  return parseHookEvent({
     session_id: root,
     agent_id: helper ? event.conversationId : undefined,
     hook_event_name: agyEventName(event, helper),
@@ -94,5 +94,5 @@ export function parseAgyHook(json: unknown): HookEvent {
     tool_use_id: tool?.id,
     tool_name: mcp?.success ? `mcp__${mcp.data.ServerName}__${mcp.data.ToolName}` : tool?.name,
     tool_input: mcp?.success ? mcp.data.Arguments : agyToolInput(tool?.args),
-  };
+  });
 }
