@@ -5,7 +5,7 @@ import { TAU } from './math.ts';
 
 // The things the character holds, drawn in its sprite pixels with its feet at the origin.
 
-export function broom(g: Ctx, [x, y]: [number, number], t: number): void {
+function broom(g: Ctx, [x, y]: [number, number], t: number): void {
   const s = Math.sin(t * 6) * 3;
   g.strokeStyle = '#a0703c';
   g.lineWidth = 2;
@@ -22,8 +22,17 @@ export function broom(g: Ctx, [x, y]: [number, number], t: number): void {
   g.fill();
 }
 
+// What the character holds in a pose: in `hand`, its front hand, or a book or a letter up in front of it at `front`.
+export function held(g: Ctx, pose: Pose, hand: [number, number], front: [number, number], t: number): void {
+  const [x, y] = front;
+  if (pose === 'broom') broom(g, hand, t);
+  else prop(g, pose, hand, t);
+  if (pose === 'book') book(g, x, y);
+  if (pose === 'letter') letter(g, x + 2, y + 1);
+}
+
 // What the front hand holds.
-export function prop(g: Ctx, pose: Pose, [x, y]: [number, number], t: number): void {
+function prop(g: Ctx, pose: Pose, [x, y]: [number, number], t: number): void {
   if (pose === 'magnify') {
     g.strokeStyle = '#7a4a24';
     g.lineWidth = 2;
@@ -57,7 +66,7 @@ export function prop(g: Ctx, pose: Pose, [x, y]: [number, number], t: number): v
   }
 }
 
-export function book(g: Ctx, x: number, y: number): void {
+function book(g: Ctx, x: number, y: number): void {
   g.fillStyle = '#b5523b';
   g.beginPath();
   g.moveTo(x - 9, y - 4);
@@ -90,7 +99,7 @@ export function book(g: Ctx, x: number, y: number): void {
   g.stroke();
 }
 
-export function letter(g: Ctx, x: number, y: number): void {
+function letter(g: Ctx, x: number, y: number): void {
   g.fillStyle = '#fffaf0';
   rrect(g, x - 7, y - 6, 12, 8, 1);
   g.fill();

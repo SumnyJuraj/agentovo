@@ -4,7 +4,7 @@ import { dk, hsl, light, lt, T } from './color.ts';
 import { addGlow, glow, star4 } from './glow.ts';
 import { type Ctx, type Pt, path, poly } from './iso.ts';
 import { hash, TAU } from './math.ts';
-import { book, broom, letter, prop } from './props.ts';
+import { held } from './props.ts';
 
 // The Claude Code terminal mascot as voxels. One text cell is 2x2 pixels and a pixel is 1:2 wide to high.
 // Grid 18 x 5: body x3-14 (rows 0-3), eyes at x5 and x12 in row 1, arms x1-2 and x15-16 in row 2, legs x4, x6, x11, x13.
@@ -67,11 +67,14 @@ function px(g: Ctx, x: number, y: number, w: number, h: number, color: string | 
   g.fillRect(gx(x) + dx, gy(y) + dy, w * PW, h * PH);
 }
 
-// How far the two hands press the keys down, in rows, for a pose at the keyboard: the back hand, then the front one.
+// How far a key press moves a hand down, in rows.
+const PRESS = 0.35;
+
+// Which of the two hands press a key, 1 or 0, for a pose at the keyboard: the back hand, then the front one.
 // `age` is the seconds since the pose began.
-function presses(pose: Pose, t: number, age: number): [number, number] {
-  if (pose === 'type') return [Math.sin(t * 17) > 0 ? 0.35 : 0, Math.sin(t * 17 + 2) > 0 ? 0.35 : 0];
-  if (pose === 'tap') return [0, age > 0.3 && age < 0.55 ? 0.35 : 0];
+export function presses(pose: Pose, t: number, age: number): [number, number] {
+  if (pose === 'type') return [Math.sin(t * 17) > 0 ? 1 : 0, Math.sin(t * 17 + 2) > 0 ? 1 : 0];
+  if (pose === 'tap') return [0, age > 0.3 && age < 0.55 ? 1 : 0];
   return [0, 0];
 }
 
@@ -85,8 +88,8 @@ function arms(pose: Pose, t: number, age: number, walking: boolean): [Rect, Rect
     case 'type': {
       const [a, b] = presses(pose, t, age);
       return [
-        [1, 2.4 + a, 2, 1],
-        [15, 2.4 + b, 2, 1],
+        [1, 2.4 + a * PRESS, 2, 1],
+        [15, 2.4 + b * PRESS, 2, 1],
       ];
     }
     case 'wave':
@@ -210,15 +213,6 @@ function plane(g: Ctx, b: number): void {
 type Span = [number, number];
 type Shade = { back: string; side: string; top: string; edge: string };
 
-export type SpriteShape = {
-  body: Rect[];
-  legs: Span[];
-  eyes: [number, number][];
-  trim: [Rect, string][];
-  back: { across: Span; height: Span; depth: Span; color?: string }[];
-  top: number;
-};
-
 function bodyShade(color: string): Shade {
   return { back: T(color), side: T(lt(color, 0.14)), top: T(lt(color, 0.28)), edge: T(dk(color, 0.32)) };
 }
@@ -234,28 +228,17 @@ function beam(g: Ctx, [a0, a1]: Span, [c0, c1]: Span, [b0, b1]: Span, s: Shade, 
 
 // The seated character from behind, the middle of its seat at the origin: a box that faces the left wall, its legs
 // out of sight under it and its hands forward on the keys.
-function drawBack(g: Ctx, o: Character, shape: SpriteShape | undefined): void {
+function drawBack(g: Ctx, o: Character): void {
   const { t, tier: k } = o;
   const shade = bodyShade(k.col);
   const [far, near] = presses(o.pose, t, o.age);
-  // An arm along the side of the body out to the keys, its hand `inward` of its shoulder and `press` rows down.
+  // An arm along the side of the body out to the keys, its hand `inward` of its shoulder and down on
+  // its key when `press` is 1.
   const arm = (a: Span, inward: number, press: number) =>
-    beam(g, a, [7, 12], [-HALF, REACH], shade, inward, 3 - press * PH);
+    beam(g, a, [7, 12], [-HALF, REACH], shade, inward, 3 - press * PRESS * PH);
   aura(g, t, k, -2 * PH);
   arm([gx(15), gx(17)], -3, far);
-  if (shape) {
-    for (const part of shape.back) {
-      beam(
-        g,
-        [gx(part.across[0]), gx(part.across[1])],
-        part.height,
-        part.depth,
-        part.color ? bodyShade(part.color) : shade,
-      );
-    }
-  } else {
-    beam(g, [gx(3), gx(15)], [0, 4 * PH], [-HALF, HALF], shade);
-  }
+  beam(g, [gx(3), gx(15)], [0, 4 * PH], [-HALF, HALF], shade);
   if (k.lvl >= 3) {
     g.save();
     plane(g, -HALF);
@@ -270,6 +253,15 @@ function drawBack(g: Ctx, o: Character, shape: SpriteShape | undefined): void {
     g.restore();
   }
   if (k.lvl >= 4) halo(g, t, -4 * PH);
+}
+
+// Mirrors the drawing to the character's facing and, on a seat that faces away, turns it around as it sits down.
+// True when the viewer sees its back.
+export function turnAround(g: Ctx, o: Character): boolean {
+  // 1 faces the viewer and -1 shows the back.
+  const turn = o.back ? Math.cos(Math.PI * o.sit) : 1;
+  g.scale(o.face * turn, 1);
+  return turn < 0;
 }
 
 export type Character = {
@@ -291,14 +283,12 @@ export type Character = {
 };
 
 // Draws the character with its feet at the origin, or the middle of its seat once it sits.
-export function drawSprite(g: Ctx, o: Character, shape?: SpriteShape): void {
+export function drawSprite(g: Ctx, o: Character): void {
   const { t, pose, tier: k } = o;
   const col = T(k.col);
   const side = T(dk(k.col, 0.32));
   const top = T(lt(k.col, 0.28));
   const ink = '#1d1218';
-  // 1 faces the viewer and -1 shows the back; between them the character turns around.
-  const turn = o.back ? Math.cos(Math.PI * o.sit) : 1;
   g.save();
   g.globalAlpha *= o.alpha;
   const hover = k.lvl >= 4 && pose !== 'telescope' ? (6 + Math.sin(t * 2) * 2) * (1 - o.sit) : 0;
@@ -311,13 +301,11 @@ export function drawSprite(g: Ctx, o: Character, shape?: SpriteShape): void {
   const bob = o.walking && !hover ? -Math.abs(Math.sin(t * 11)) * 2 : 0;
   const jump = pose === 'cheer' ? -Math.abs(Math.sin(t * 8)) * 7 : 0;
   g.translate(0, bob + jump - hover);
-  if (turn < 0) {
-    g.scale(o.face > 0 ? turn : -turn, 1);
-    drawBack(g, o, shape);
+  if (turnAround(g, o)) {
+    drawBack(g, o);
     g.restore();
     return;
   }
-  g.scale(o.face < 0 ? -turn : turn, 1);
   // Taller models crouch to meet the eyepiece.
   if (pose === 'telescope' && k.size > 1) g.scale(1, 1 / k.size);
   g.translate(0, PH * 0.6 * o.sit);
@@ -331,21 +319,20 @@ export function drawSprite(g: Ctx, o: Character, shape?: SpriteShape): void {
 
   const [ab, af] = arms(pose, t, o.age, o.walking);
   // Legs: pairs alternate while walking, and sway while hovering.
-  const legs = (shape?.legs ?? LEGS).map(([x, w], i): Rect => {
+  const legs = LEGS.map(([x, w], i): Rect => {
     let lift = 0;
     if (o.walking && !hover) lift = (i % 2 === 0) === Math.sin(t * 11) > 0 ? 0.35 : 0;
     if (hover) lift = Math.sin(t * 3 + i) * 0.12;
     return [x, 4 - lift, w, 1 - o.sit / 2];
   });
-  const parts = [...(shape?.body ?? BODY), ...legs, ab, af];
+  const parts = [...BODY, ...legs, ab, af];
   // Depth: a dark copy shifted back and up, then the front, then light top edges.
   for (const [x, y, w, h] of parts) px(g, x, y, w, h, side, DEPTH, -DEPTH);
   for (const [x, y, w, h] of parts) px(g, x, y, w, h, col);
-  const edges: Rect[] = [...(shape?.body ?? [[3, 0, 12, 1]]), ab, af];
+  const edges: Rect[] = [[3, 0, 12, 1], ab, af];
   for (const [x, y, w] of edges) px(g, x, y, w, 0.16, top);
-  for (const [[x, y, w, h], color] of shape?.trim ?? []) px(g, x, y, w, h, T(color));
   const blink = o.sleep || (t + o.seed) % 4.2 < 0.12;
-  for (const [ex, ey] of shape?.eyes ?? EYES) {
+  for (const [ex, ey] of EYES) {
     if (k.lvl >= 4 && !o.sleep) {
       addGlow(g, gx(ex + 0.5), gy(ey + 0.5), 10, '#ffb347', 0.8);
       px(g, ex, ey, 1, 1, '#fff2b0');
@@ -382,10 +369,6 @@ export function drawSprite(g: Ctx, o: Character, shape?: SpriteShape): void {
     g.stroke();
   }
 
-  const hand: [number, number] = [gx(af[0] + af[2]), gy(af[1] + 0.5)];
-  if (pose === 'broom') broom(g, hand, t);
-  else prop(g, pose, hand, t);
-  if (pose === 'book') book(g, 0, gy(3));
-  if (pose === 'letter') letter(g, 2, gy(3.2));
+  held(g, pose, [gx(af[0] + af[2]), gy(af[1] + 0.5)], [0, gy(3)], t);
   g.restore();
 }

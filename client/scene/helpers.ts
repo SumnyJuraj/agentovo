@@ -59,7 +59,7 @@ export function stepHelperParticles(r: Room, f: Frame): void {
     const size = CHAR_SCALE * s.tier.size * pos.size;
     emitters(
       s.fx,
-      { act: s.helper.activity, walking: s.walking, face: s.face, asleep: rests(s), tier: s.tier.lvl },
+      { act: s.helper.activity, walking: s.walking, face: s.face, asleep: rests(s), tier: s.tier },
       f.dt,
       x,
       y - 13 * size,

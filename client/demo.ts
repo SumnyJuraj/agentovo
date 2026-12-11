@@ -1,4 +1,4 @@
-import type { Activity, ActivityKind, ActivityLook, Effort, Helper, Office, Todo } from '../shared/village.ts';
+import type { Activity, ActivityKind, ActivityLook, Agent, Effort, Helper, Office, Todo } from '../shared/village.ts';
 
 // Invented offices for the empty village.
 
@@ -62,6 +62,7 @@ const TODOS = [
 // Offices with the same `project` share a house when houses are grouped by project.
 type Seed = {
   name: string;
+  agent?: Agent;
   project?: string;
   model: string;
   effort: Effort | null;
@@ -75,10 +76,10 @@ const SEEDS: Seed[] = [
   { name: 'ml-pipeline', model: 'claude-opus-5-5', effort: 'high', helpers: 2 },
   { name: 'thesis', model: 'claude-sonnet-5-5', effort: 'medium', desktop: true, helpers: 1, resting: true },
   { name: 'api-server', project: 'shop', model: 'claude-haiku-5-5', effort: 'low' },
-  { name: 'docs-site', model: 'claude-mythos-1', effort: 'xhigh' },
-  { name: 'mobile-app', model: 'claude-opus-4-7', effort: null },
-  { name: 'infra', model: 'claude-sonnet-4-6', effort: 'high' },
-  { name: 'design-system', model: 'claude-3-5-haiku-20241022', effort: 'medium', resting: true },
+  { name: 'docs-site', agent: 'agy', model: 'gemini-argon', effort: null },
+  { name: 'mobile-app', agent: 'codex', model: 'gpt-5.5', effort: 'medium' },
+  { name: 'infra', agent: 'codex', model: 'gpt-astra', effort: 'high' },
+  { name: 'design-system', agent: 'agy', model: 'gemini-3-pro', effort: null, resting: true },
 ];
 
 const pick = <T>(list: T[], i: number): T => {
@@ -146,7 +147,7 @@ export function createDemo(start: number): Demo {
       const a = activity(seed.resting ? IDLE : pick(STEPS, i * 4), wall);
       return {
         key,
-        agent: 'claude',
+        agent: seed.agent ?? 'claude',
         name: seed.name,
         cwd: `~/projects/${seed.name}`,
         project: `~/projects/${seed.project ?? seed.name}`,

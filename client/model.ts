@@ -19,3 +19,9 @@ export function parseModel(id: string): Model {
   const name = family.charAt(0).toUpperCase() + family.slice(1);
   return { family, label: version ? `${name} ${version}` : name };
 }
+
+// The strongest model of Codex and of Antigravity, which gets the top look as Fable does for Claude.
+const TOP_MODELS = { codex: 'astra', agy: 'argon' } as const;
+
+export const isTopModel = (agent: keyof typeof TOP_MODELS, id: string): boolean =>
+  id.toLowerCase().includes(TOP_MODELS[agent]);
