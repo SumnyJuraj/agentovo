@@ -1,7 +1,6 @@
 import type { Office } from '../shared/village.ts';
-import { clamp } from './scene/math.ts';
 
-const LOOPS = ['day', 'night', 'typing'] as const;
+const LOOPS = ['typing'] as const;
 const CUES = ['waiting', 'done', 'arrive', 'leave'] as const;
 type Loop = (typeof LOOPS)[number];
 type Cue = (typeof CUES)[number];
@@ -9,8 +8,6 @@ type Name = Loop | Cue;
 
 // Files in `client/public/sounds`, made once with the ElevenLabs sound effects API.
 const FILES: Record<Name, string> = {
-  day: 'ambient-day',
-  night: 'ambient-night',
   typing: 'typing',
   waiting: 'chime-waiting',
   done: 'done',
@@ -21,8 +18,6 @@ const FILES: Record<Name, string> = {
 // Loudness of each sound against the master volume, which keeps the whole village quiet.
 const MASTER = 0.4;
 const LEVEL: Record<Name, number> = {
-  day: 0.5,
-  night: 0.5,
   typing: 0.25,
   waiting: 0.7,
   done: 0.45,
@@ -85,10 +80,10 @@ function see(offices: Office[]): Seen {
 
 const added = (now: Set<string>, before: Set<string>): boolean => [...now].some((k) => !before.has(k));
 
-export type Sound = { update(offices: Office[], night: number, on: boolean): void };
+export type Sound = { update(offices: Office[], on: boolean): void };
 
-// The village's sounds through Web Audio: ambient loops for day and night that cross-fade with the sky, soft typing
-// while anyone types, and short cues when an agent starts to wait, finishes a turn, or a helper comes or goes.
+// The village's sounds through Web Audio: soft typing while anyone types, and short cues when an agent starts to
+// wait, finishes a turn, or a helper comes or goes.
 // Audio starts only after a click or key press, and pauses while the tab is hidden.
 export function createSound(): Sound {
   let ctx: AudioContext | null = null;
@@ -158,7 +153,7 @@ export function createSound(): Sound {
   });
 
   return {
-    update(offices, night, on) {
+    update(offices, on) {
       if (on !== wanted) {
         wanted = on;
         if (on && navigator.userActivation.hasBeenActive) start();
@@ -168,13 +163,7 @@ export function createSound(): Sound {
       const now = before?.offices === offices ? before : see(offices);
       seen = now;
       if (!on || !ctx) return;
-      const targets: [Loop, number][] = [
-        ['day', 1 - clamp(night, 0, 1)],
-        ['night', clamp(night, 0, 1)],
-        ['typing', now.typing ? 1 : 0],
-      ];
-      for (const [name, level] of targets)
-        loops.get(name)?.gain.setTargetAtTime(level * LEVEL[name], ctx.currentTime, FADE);
+      loops.get('typing')?.gain.setTargetAtTime((now.typing ? 1 : 0) * LEVEL.typing, ctx.currentTime, FADE);
       if (!before || now === before) return;
       if (added(now.waiting, before.waiting)) cue('waiting');
       if (added(now.done, before.done)) cue('done');

@@ -385,7 +385,7 @@ function frame(now: number): void {
       refreshHud();
     }
   }
-  audio.update(offices(), sky.night, sound.value === 'on');
+  audio.update(offices(), sound.value === 'on');
   if (housesDirty) {
     houses = groupHouses(offices(), grouping.value === 'project');
     housesDirty = false;
