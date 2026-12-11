@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { type HookEvent, toolInputSchema } from '../shared/hook.ts';
+import { type HookEvent, toolInputSchema, toolResponseSchema } from '../shared/hook.ts';
 import { type Effort, effortSchema } from '../shared/village.ts';
 import { claudeDir } from './claude-dir.ts';
 import { hasErrorCode } from './errors.ts';
@@ -42,6 +42,8 @@ const lineSchema = z.looseObject({
   isCompactSummary: z.boolean().optional().catch(undefined),
   effort: effortSchema.optional().catch(undefined),
   message: z.looseObject({ model: z.string().optional(), content: contentSchema.optional() }).optional(),
+  // The result object of the line's one tool, as a `PostToolUse` hook gets it.
+  toolUseResult: toolResponseSchema,
 });
 
 export type TranscriptLine = z.infer<typeof lineSchema>;
@@ -182,6 +184,7 @@ function lineEvents(line: TranscriptLine, base: EventBase, inSubagent: boolean):
                 ...base,
                 hook_event_name: block.is_error ? 'PostToolUseFailure' : 'PostToolUse',
                 tool_use_id: block.tool_use_id,
+                tool_response: { task: line.toolUseResult?.task },
               },
             ]
           : [],

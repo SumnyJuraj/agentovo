@@ -228,3 +228,45 @@ test('hooks and the transcript count a tool once; without hooks the registry sho
   assert.equal(look(bare), 'terminal/test');
   assert.equal(only(bare).tools, 1);
 });
+
+test('the chalkboard follows TodoWrite and the Task tools from hooks and the transcript, not from helpers', () => {
+  const state = createVillage(ownFolder);
+  const todos = () => only(state).todos.map(({ text, status }) => `${text}:${status}`);
+  send(state, 0, {
+    hook_event_name: 'PreToolUse',
+    tool_name: 'TodoWrite',
+    tool_input: { todos: [{ content: 'Plan', status: 'in_progress' }] },
+  });
+  assert.deepEqual(todos(), ['Plan:in_progress']);
+
+  const create = (id: string, subject: string) =>
+    send(state, 1000, { hook_event_name: 'PostToolUse', tool_response: { task: { id, subject, description: '' } } });
+  const update = (input: Record<string, unknown>, agent_id?: string) =>
+    send(state, 1100, { hook_event_name: 'PreToolUse', tool_name: 'TaskUpdate', tool_input: input, agent_id });
+  create('1', 'Dig');
+  create('2', 'Sow');
+  update({ taskId: '1', status: 'in_progress' });
+  update({ taskId: '2', subject: 'Sow beans' });
+  update({ taskId: '1', status: 'completed' }, 'helper');
+  create('1', 'Dig');
+  assert.deepEqual(todos(), ['Dig:in_progress', 'Sow beans:pending']);
+
+  const at = new Date(2000).toISOString();
+  const lines: TranscriptLine[] = [
+    {
+      type: 'user',
+      timestamp: at,
+      message: { content: [{ type: 'tool_result', tool_use_id: 't3' }] },
+      toolUseResult: { task: { id: '3', subject: 'Water', status: 'pending' } },
+    },
+    {
+      type: 'assistant',
+      timestamp: at,
+      message: {
+        content: [{ type: 'tool_use', id: 't4', name: 'TaskUpdate', input: { taskId: '2', status: 'deleted' } }],
+      },
+    },
+  ];
+  applyTranscript(state, 's1', transcriptEvents(lines, 's1'), 2000);
+  assert.deepEqual(todos(), ['Dig:in_progress', 'Water:pending']);
+});

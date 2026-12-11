@@ -1,6 +1,6 @@
 import type { HookEvent } from '../shared/hook.ts';
 import { baseName } from '../shared/path.ts';
-import type { Activity, ActivityLook, Agent, Helper, Office, Village } from '../shared/village.ts';
+import type { Activity, ActivityLook, Agent, Helper, Office, Todo, Village } from '../shared/village.ts';
 import { toolActivity } from './activity.ts';
 import type { Answer, TranscriptEvent } from './transcript.ts';
 
@@ -22,6 +22,7 @@ const agyQuietMs = 30 * 60 * 1000;
 const noPidQuietMs = 3 * 60 * 60 * 1000;
 const toolIdsKept = 200;
 const historySize = 4;
+const todosShown = 7;
 
 const askingNotifications = [
   'permission_prompt',
@@ -33,9 +34,13 @@ const askingNotifications = [
 // spell, and the tool that waits for the person's permission, shown once the person allows it.
 type Tooling = { activeTool: string | undefined; toolDoneAt: number | undefined; approval: Activity | undefined };
 type HelperState = Helper & Tooling & { lastEvent: number };
-type OfficeState = Omit<Office, 'helpers'> &
+type OfficeState = Omit<Office, 'helpers' | 'todos'> &
   Tooling & {
     helpers: HelperState[];
+    // The chalkboard's list by task id, and the session whose Task tools wrote it, as task ids count from 1 in each
+    // session. A `TodoWrite` list has no session.
+    todos: Map<string, Todo>;
+    taskSession: string | undefined;
     pid: number | undefined;
     parentPid: number | undefined;
     sessionIds: Set<string>;
@@ -112,13 +117,43 @@ function applyToOffice(office: OfficeState, event: HookEvent, now: number): void
     applyHelperEvent(office, event, event.agent_id, now);
     return;
   }
-  // The chalkboard follows every todo list, also one whose tool event came out of order.
-  if (event.hook_event_name === 'PreToolUse' && event.tool_name === 'TodoWrite') {
-    office.todos = event.tool_input?.todos?.map(({ content, status }) => ({ text: content, status })) ?? [];
-  }
+  followTodos(office, event);
   const before = office.activity;
   applyOfficeEvent(office, event, now);
   if (office.activity !== before) office.history = [office.activity, ...office.history].slice(0, historySize);
+}
+
+// The chalkboard follows every todo list and task change, also one whose tool event came out of order. Hooks and
+// the transcript both report a task change, so each change sets a value and repeats harmlessly.
+function followTodos(office: OfficeState, event: HookEvent): void {
+  if (event.hook_event_name === 'PostToolUse' && event.tool_response?.task) {
+    const { id, subject, status } = event.tool_response.task;
+    const todos = sessionTodos(office, event.session_id);
+    // A result that comes late keeps the status of a task the session updated since.
+    if (!todos.has(id)) todos.set(id, { text: subject, status });
+    return;
+  }
+  if (event.hook_event_name !== 'PreToolUse') return;
+  const input = event.tool_input ?? {};
+  if (event.tool_name === 'TodoWrite') {
+    const todos = input.todos ?? [];
+    office.todos = new Map(todos.map(({ content, status }, index) => [String(index), { text: content, status }]));
+    office.taskSession = undefined;
+  } else if (event.tool_name === 'TaskUpdate' && input.taskId) {
+    const todos = sessionTodos(office, event.session_id);
+    const todo = todos.get(input.taskId);
+    if (!todo) return;
+    if (input.status === 'deleted') todos.delete(input.taskId);
+    else todos.set(input.taskId, { text: input.subject ?? todo.text, status: input.status ?? todo.status });
+  }
+}
+
+function sessionTodos(office: OfficeState, sessionId: string): Map<string, Todo> {
+  if (office.taskSession !== sessionId) {
+    office.todos = new Map();
+    office.taskSession = sessionId;
+  }
+  return office.todos;
 }
 
 function applyOfficeEvent(office: OfficeState, event: HookEvent, now: number): void {
@@ -352,7 +387,8 @@ function addOffice(state: VillageState, agent: Agent, sessionId: string, cwd: st
     effort: null,
     activity: activity({ kind: 'arrive', variant: '' }, startedAt),
     errorAt: null,
-    todos: [],
+    todos: new Map(),
+    taskSession: undefined,
     helpers: [],
     history: [],
     leaving: false,
@@ -513,7 +549,7 @@ export function snapshot(state: VillageState): Village {
       effort: office.effort,
       activity: office.activity,
       errorAt: office.errorAt,
-      todos: office.todos,
+      todos: [...office.todos.values()].slice(0, todosShown),
       helpers: [...office.helpers.map(toHelper), ...(nested.get(office) ?? [])],
       history: office.history,
       leaving: office.leaving,
