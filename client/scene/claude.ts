@@ -273,7 +273,7 @@ export function drawClaude(g: Ctx, o: Character): void {
   const turn = o.back ? Math.cos(Math.PI * o.sit) : 1;
   g.save();
   g.globalAlpha *= o.alpha;
-  const hover = k.lvl >= 4 ? (6 + Math.sin(t * 2) * 2) * (1 - o.sit) : 0;
+  const hover = k.lvl >= 4 && pose !== 'telescope' ? (6 + Math.sin(t * 2) * 2) * (1 - o.sit) : 0;
   if (o.sit < 1) {
     g.fillStyle = `rgba(50,25,60,${0.24 * (1 - o.sit)})`;
     g.beginPath();
@@ -290,6 +290,8 @@ export function drawClaude(g: Ctx, o: Character): void {
     return;
   }
   g.scale(o.face < 0 ? -turn : turn, 1);
+  // Taller models crouch to meet the eyepiece.
+  if (pose === 'telescope' && k.size > 1) g.scale(1, 1 / k.size);
   g.translate(0, PH * 0.6 * o.sit);
 
   aura(g, t, k, gy(2));

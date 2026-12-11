@@ -37,7 +37,7 @@ export type Station = {
   wander?: boolean;
 };
 
-export const CHAIR: Seat = { x: 1.85, y: 5.3, z: 30, back: true };
+export const CHAIR: Seat = { x: 1.75, y: 5.3, z: 30, back: true };
 
 // The one computer, on the desk: code and commands are typed there, from the desk chair. The character gets on
 // the chair from behind it.
@@ -50,7 +50,7 @@ const ST: Record<ActivityKind, Station> = {
   coding: PC,
   reading: { x: 1.75, y: 1.8, side: [3.2, 0.6], face: -1, pose: 'book', glasses: true },
   searching: { x: 1.8, y: 2.2, side: [4.2, 2.8], face: -1, pose: 'magnify', glasses: true },
-  web: { x: 3.35, y: 2.2, side: [4.8, 1.0], face: 1, pose: 'telescope', glasses: true },
+  web: { x: 3.65, y: 2.0, side: [5.1, 2.5], face: 1, pose: 'telescope', glasses: true },
   terminal: PC,
   planning: { x: 6.4, y: 1.6, side: [5.0, 2.8], face: 1, pose: 'chalk' },
   magic: { x: 8.4, y: 1.9, side: [7.0, 3.2], face: 1, pose: 'wand' },
@@ -64,7 +64,6 @@ const ST: Record<ActivityKind, Station> = {
 // Variants that act elsewhere or in another pose than their kind. `idle/lounge` waits for the first task and
 // `idle/celebrate` cheers for a finished turn; the client derives both from the time (see `rooms.ts`).
 const VARIANTS: Record<string, Station> = {
-  'web/fetch': { x: 2.5, y: 2.1, side: [1.2, 3.4], face: 1, pose: 'magnify', glasses: true },
   'reading/image': { x: 9.0, y: 4.75, side: [7.1, 5.5], face: 1, pose: 'magnify', glasses: true },
   'terminal/watch': { ...PC, pose: 'still' },
   'terminal/stop': { ...PC, pose: 'tap' },

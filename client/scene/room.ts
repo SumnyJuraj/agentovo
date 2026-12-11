@@ -10,7 +10,7 @@ export const RUG: [number, number] = [5, 5.4];
 
 // Wall positions in pixels along the wall plane.
 const WINDOW = { u: 40, w: 38, z: 46, h: 50 };
-const BOARD = { u: 86, w: 30, z: 40, h: 43 };
+const BOARD = { u: 90, w: 29, z: 42, h: 43 };
 const PORTAL = { c: 146, z: 52 };
 const CLOCK = { u: (N - 3.5) * 16, z: 92 };
 
@@ -119,7 +119,7 @@ export function drawWalls(g: Ctx, pal: Palette, sky: Sky): void {
   box(g, -0.4, -0.4, 0, N + 0.4, 0.4, WH, { top: lt(trim, 0.3), py: wallR, px: trim });
   box(g, -0.4, 0, 0, 0.4, N, WH, { top: lt(trim, 0.3), py: trim, px: wallL });
 
-  // Left wall: striped paper, wainscot, a landscape picture, the clock face and a lamp.
+  // Left wall: striped paper, wainscot, clock face and lamp.
   g.save();
   planeX(g, 0, N);
   g.fillStyle = rgba(T(lt(wallL, 0.5)), 0.6);
@@ -132,23 +132,6 @@ export function drawWalls(g: Ctx, pal: Palette, sky: Sky): void {
   g.strokeStyle = rgba(T(dk(wallL, 0.3)), 0.4);
   g.lineWidth = 0.8;
   for (let u = 10; u < N * 16; u += 20) g.strokeRect(u, 7, 14, 17);
-  const pu = (N - 6.4) * 16;
-  const pw = 32;
-  g.fillStyle = T('#a0703c');
-  g.fillRect(pu - 2, 64, pw + 4, 30);
-  g.fillStyle = T(mix('#9fd3ff', '#ffe2c4', 0.3));
-  g.fillRect(pu, 66, pw, 26);
-  g.fillStyle = T('#7cc65a');
-  g.beginPath();
-  g.moveTo(pu, 66);
-  g.quadraticCurveTo(pu + 10, 80, pu + 18, 70);
-  g.quadraticCurveTo(pu + 26, 78, pu + pw, 68);
-  g.lineTo(pu + pw, 66);
-  g.fill();
-  g.fillStyle = T('#ffcf5a');
-  g.beginPath();
-  g.arc(pu + 24, 85, 3, 0, TAU);
-  g.fill();
   g.fillStyle = T('#8a5a35');
   g.beginPath();
   g.arc(CLOCK.u, CLOCK.z, 10, 0, TAU);
@@ -186,16 +169,36 @@ export function drawWalls(g: Ctx, pal: Palette, sky: Sky): void {
   g.fillRect(0, 28, N * 16, 3);
   g.fillRect(0, 0, N * 16, 4);
 
+  drawWindow(g, sky);
+  g.restore();
+}
+
+function drawWindow(g: Ctx, sky: Sky): void {
   const { u: wu, w: ww, z: wz, h: wh } = WINDOW;
   const sg = g.createLinearGradient(0, wz + wh, 0, wz);
   sg.addColorStop(0, sky.colors[0]);
+  sg.addColorStop(0.55, sky.colors[1]);
   sg.addColorStop(1, sky.colors[2]);
   g.fillStyle = T('#8a5a35');
   g.fillRect(wu - 4, wz - 4, ww + 8, wh + 8);
   g.fillStyle = sg;
   g.fillRect(wu, wz, ww, wh);
-
+  g.save();
+  g.beginPath();
+  g.rect(wu, wz, ww, wh);
+  g.clip();
+  g.fillStyle = `rgba(255,250,235,${0.65 * sky.night})`;
+  for (let k = 0; k < 9; k++) {
+    g.beginPath();
+    g.arc(wu + 3 + ((k * 19) % 31), wz + 5 + ((k * 13) % 41), 0.3 + (k % 3) * 0.14, 0, TAU);
+    g.fill();
+  }
   g.restore();
+  g.fillStyle = T('#8a5a35');
+  g.fillRect(wu + ww / 2 - 1, wz, 2, wh);
+  g.fillRect(wu, wz + wh / 2 - 1, ww, 2);
+  g.fillStyle = T('#a0703c');
+  g.fillRect(wu - 5, wz - 5, ww + 10, 2);
 }
 
 const CHALK = 'rgba(245,242,230,.92)';
@@ -252,8 +255,7 @@ function drawTodos(g: Ctx, todos: Todo[]): void {
 
 export type WallState = { todos: Todo[]; portal: number; clock: Date };
 
-// The clock hands, the view out of the window, and the right wall's chalkboard and portal, which overlap the window's curtain.
-export function drawWallsLive(g: Ctx, t: number, sky: Sky, s: WallState): void {
+export function drawWallsLive(g: Ctx, t: number, s: WallState): void {
   g.save();
   planeX(g, 0, N);
   const { u: cu, z: cz } = CLOCK;
@@ -276,58 +278,6 @@ export function drawWallsLive(g: Ctx, t: number, sky: Sky, s: WallState): void {
 
   g.save();
   planeY(g, 0, 0);
-  const { u: wu, w: ww, z: wz, h: wh } = WINDOW;
-  g.save();
-  g.beginPath();
-  g.rect(wu, wz, ww, wh);
-  g.clip();
-  if (sky.night > 0.3) {
-    const hoursAfterDusk = (sky.hour + 24 - 18) % 24;
-    const moonU = wu - 8 + (hoursAfterDusk / 12) * (ww + 16);
-    const moonZ = wz + 18 + Math.sin((hoursAfterDusk / 12) * Math.PI) * 18;
-    g.fillStyle = '#fff6dc';
-    g.beginPath();
-    g.arc(moonU, moonZ, 5, 0, TAU);
-    g.fill();
-    g.fillStyle = sky.colors[0];
-    g.beginPath();
-    g.arc(moonU + 2.5, moonZ + 1.5, 4.3, 0, TAU);
-    g.fill();
-    for (let k = 0; k < 7; k++) {
-      g.fillStyle = `rgba(255,255,230,${sky.night * (0.5 + 0.5 * Math.sin(t * 2 + k))})`;
-      g.fillRect(wu + ((k * 13) % ww), wz + 8 + ((k * 17) % 38), 1.2, 1.2);
-    }
-  } else {
-    g.fillStyle = 'rgba(255,255,255,.85)';
-    const cx = wu + ((t * 3) % (ww + 20)) - 10;
-    for (const [dx, dz, rr] of [
-      [0, 30, 5],
-      [5, 32, 6],
-      [10, 30, 4.5],
-    ] as const) {
-      g.beginPath();
-      g.arc(cx + dx, wz + dz, rr, 0, TAU);
-      g.fill();
-    }
-  }
-  g.restore();
-  g.fillStyle = T('#8a5a35');
-  g.fillRect(wu + ww / 2 - 1, wz, 2, wh);
-  g.fillRect(wu, wz + wh / 2 - 1, ww, 2);
-  g.fillStyle = T('#f29fb8');
-  g.beginPath();
-  g.moveTo(wu - 6, wz + wh + 6);
-  g.quadraticCurveTo(wu + 4, wz + 30, wu - 2, wz - 2);
-  g.lineTo(wu - 8, wz - 2);
-  g.fill();
-  g.beginPath();
-  g.moveTo(wu + ww + 6, wz + wh + 6);
-  g.quadraticCurveTo(wu + ww - 4, wz + 30, wu + ww + 2, wz - 2);
-  g.lineTo(wu + ww + 8, wz - 2);
-  g.fill();
-  g.fillStyle = T('#a0703c');
-  g.fillRect(wu - 8, wz - 6, ww + 16, 3);
-
   const { u: bu, w: bw, z: bz, h: bh } = BOARD;
   g.fillStyle = T('#9c6b45');
   g.fillRect(bu - 3, bz - 3, bw + 6, bh + 6);

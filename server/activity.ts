@@ -71,8 +71,16 @@ const docFile = /\.(md|mdx|txt|rst|tex|adoc|org)$/i;
 const imageFile = /\.(png|jpe?g|gif|webp|svg|bmp|ico|pdf)$/i;
 
 export function toolActivity(name: string, input: Record<string, unknown>, now: number): Activity {
-  const [kind, variant] = toolLook(name, input);
-  return { kind, variant, detail: toolDetail(name, input), since: now };
+  const tool = canonicalToolName(name);
+  const [kind, variant] = toolLook(tool, input);
+  return { kind, variant, detail: toolDetail(tool, input), since: now };
+}
+
+function canonicalToolName(name: string): string {
+  const operation = name.startsWith('mcp__') ? name.split('__').at(-1) : name;
+  if (operation === 'web_search') return 'WebSearch';
+  if (operation === 'web_fetch') return 'WebFetch';
+  return name;
 }
 
 function toolLook(name: string, input: Record<string, unknown>): Look {

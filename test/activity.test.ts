@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { stationFor } from '../client/stations.ts';
 import { toolActivity } from '../server/activity.ts';
 
 test('toolActivity maps each tool of the spec table to kind, variant and detail', () => {
@@ -15,6 +16,10 @@ test('toolActivity maps each tool of the spec table to kind, variant and detail'
     ['Bash', { command: 'ls -la src' }, 'searching', '', 'ls -la src'],
     ['WebSearch', { query: 'zod 4 loose object' }, 'web', 'search', 'zod 4 loose object'],
     ['WebFetch', { url: 'https://nodejs.org/api/test.html' }, 'web', 'fetch', 'nodejs.org'],
+    ['web_search', { query: 'sky chart' }, 'web', 'search', 'sky chart'],
+    ['web_fetch', { url: 'https://example.com/chart' }, 'web', 'fetch', 'example.com'],
+    ['mcp__browser__web_search', { query: 'sky chart' }, 'web', 'search', 'sky chart'],
+    ['mcp__browser__web_fetch', { url: 'https://example.com/chart' }, 'web', 'fetch', 'example.com'],
     ['Bash', { command: 'curl -s https://example.com' }, 'web', 'fetch', 'curl -s https://example.com'],
     ['Bash', { command: 'npm test', description: 'Run the tests' }, 'terminal', 'test', 'Run the tests'],
     ['Bash', { command: 'git status' }, 'terminal', 'git', 'git status'],
@@ -40,10 +45,8 @@ test('toolActivity maps each tool of the spec table to kind, variant and detail'
     ['SomeFutureTool', {}, 'thinking', '', ''],
   ];
   for (const [name, input, kind, variant, detail] of rows) {
-    assert.deepEqual(
-      toolActivity(name, input, 7),
-      { kind, variant, detail, since: 7 },
-      `${name} ${JSON.stringify(input)}`,
-    );
+    const activity = toolActivity(name, input, 7);
+    assert.deepEqual(activity, { kind, variant, detail, since: 7 }, `${name} ${JSON.stringify(input)}`);
+    if (kind === 'web') assert.equal(stationFor(activity).pose, 'telescope', name);
   }
 });

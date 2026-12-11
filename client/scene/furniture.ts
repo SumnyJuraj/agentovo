@@ -2,7 +2,7 @@ import type { Activity } from '../../shared/village.ts';
 import { CHAIR } from '../stations.ts';
 import { T } from './color.ts';
 import type { Decor } from './decor.ts';
-import { box, type Ctx, MONO, P, planeX, planeY, poly, ptext } from './iso.ts';
+import { box, type Ctx, MONO, P, planeX, planeY, ptext } from './iso.ts';
 import { lerp, TAU } from './math.ts';
 
 // A drawing step with its depth (x + y of its front corner); the scene sorts these together with the character.
@@ -18,38 +18,37 @@ export type Scene = {
   failed: boolean;
   asleep: boolean;
   decor: Decor;
+  chairUse: number;
 };
 
 function bookshelf({ g, t, act, decor }: Scene): void {
-  box(g, 0, 0.5, 0, 0.85, 2.4, 100, '#9c6b45');
-  g.save();
-  planeX(g, 0.85, 2.9);
-  g.fillStyle = T('#6e4529');
-  g.fillRect(1.5, 3, 35.4, 94);
-  g.fillStyle = T('#b07c50');
-  for (const z of [3, 26, 49, 72, 95]) g.fillRect(0, z, 38.4, 3);
-  g.restore();
+  const y = 0.5;
+  const width = 2.4;
+  const depth = 0.85;
+  const wood = '#9c6b45';
+  box(g, 0, y, 0, 0.12, width, 99, '#805636');
+  box(g, 0, y, 0, depth, 0.1, 99, wood);
   const holds = (act.kind === 'reading' && act.variant !== 'image') || act.kind === 'searching';
   const taken = holds ? Math.floor(t * 0.7) % decor.books.length : -1;
-  for (const [i, b] of decor.books.entries()) {
-    if (i === taken) continue;
-    const y = 2.9 - (b.u + b.w) / 16;
-    const width = b.w / 16;
-    const z = 6 + b.shelf * 23;
-    box(g, 0.2, y, z, 0.62, width, b.h, b.c);
-    poly(
-      g,
-      [
-        P(0.825, y + 0.03, z + b.h - 4),
-        P(0.825, y + width - 0.03, z + b.h - 4),
-        P(0.825, y + width - 0.03, z + b.h - 3),
-        P(0.825, y + 0.03, z + b.h - 3),
-      ],
-      'rgba(255,255,255,.55)',
-      'rgba(255,255,255,.12)',
-      0.2,
-    );
+  const step = 24;
+  const thickness = 3;
+  const spine = 0.73;
+  for (let shelf = 0; shelf < 4; shelf++) {
+    const z = shelf * step;
+    box(g, 0, y, z, depth, width, thickness, wood);
+    for (const [i, book] of decor.books.entries()) {
+      if (i === taken || book.shelf !== shelf) continue;
+      const bookY = y + book.u / 16;
+      box(g, 0.32, bookY, z + thickness, spine - 0.32, book.w / 16, book.h, book.c);
+      g.save();
+      planeX(g, spine, bookY + book.w / 16);
+      g.fillStyle = 'rgba(255,243,210,.7)';
+      g.fillRect(book.w * 0.2, z + book.h - 1, book.w * 0.6, 1.2);
+      g.restore();
+    }
   }
+  box(g, 0, y, 4 * step, depth, width, thickness, wood);
+  box(g, 0, y + width - 0.1, 0, depth, 0.1, 99, wood);
 }
 
 function pottedPlant({ g, t }: Scene): void {
@@ -131,16 +130,18 @@ function desk(scene: Scene): void {
 }
 
 // The desk chair in two parts, so a character on it sorts between the seat and the low back.
-function chairSeat({ g, decor }: Scene): void {
-  const { x, y, z } = CHAIR;
+function chairSeat({ g, decor, chairUse }: Scene): void {
+  const { y, z } = CHAIR;
+  const x = CHAIR.x - 0.3 * (1 - chairUse);
   box(g, x - 0.5, y - 0.07, 0, 1.0, 0.14, 3, '#6d6275');
   box(g, x - 0.07, y - 0.5, 0, 0.14, 1.0, 3, '#6d6275');
   box(g, x - 0.1, y - 0.1, 3, 0.2, 0.2, z - 8, '#6d6275');
   box(g, x - 0.45, y - 0.85, z - 5, 0.9, 1.7, 5, decor.pal.chair);
 }
 
-function chairBack({ g, decor }: Scene): void {
-  const { x, y, z } = CHAIR;
+function chairBack({ g, decor, chairUse }: Scene): void {
+  const { y, z } = CHAIR;
+  const x = CHAIR.x - 0.3 * (1 - chairUse);
   box(g, x + 0.4, y - 0.8, z, 0.14, 1.6, 8, decor.pal.chair);
 }
 
@@ -281,16 +282,19 @@ function crates({ g }: Scene): void {
   box(g, 1.7, 9.1, 22, 0.55, 0.55, 14, '#e0b383');
 }
 
-function globe({ g, t, act }: Scene): void {
-  box(g, 2.25, 0.75, 0, 0.35, 0.35, 28, '#8a5a35');
-  const [gx, gy] = P(2.42, 0.92, 40);
+function globe({ g, t }: Scene): void {
+  const x = 1.55;
+  const y = 0.34;
+  box(g, x - 0.2, y - 0.2, 0, 0.4, 0.4, 25, '#8a5a35');
+  box(g, x - 0.08, y - 0.08, 25, 0.16, 0.16, 4, '#a87a2c');
+  const [gx, gy] = P(x, y, 36);
   g.save();
   g.beginPath();
   g.arc(gx, gy, 8, 0, TAU);
   g.fillStyle = T('#7ec8e3');
   g.fill();
   g.clip();
-  const rot = t * (act.kind === 'web' ? 1.2 : 0.15);
+  const rot = t * 0.15;
   g.fillStyle = T('#8fd16b');
   for (let k = 0; k < 4; k++) {
     const x = gx - 12 + ((rot * 8 + k * 7) % 24);
@@ -307,10 +311,10 @@ function globe({ g, t, act }: Scene): void {
 }
 
 function telescope({ g }: Scene): void {
-  const top = P(3.95, 1.1, 40);
+  const top = P(4.75, 0.98, 37);
   g.strokeStyle = T('#8a5a35');
   g.lineWidth = 2.2;
-  for (const [fx, fy] of [P(3.65, 1.35), P(4.25, 1.3), P(3.95, 0.75)]) {
+  for (const [fx, fy] of [P(4.73, 0.56), P(4.4, 1.28), P(5.1, 1.35)]) {
     g.beginPath();
     g.moveTo(top[0], top[1]);
     g.lineTo(fx, fy);
@@ -320,15 +324,20 @@ function telescope({ g }: Scene): void {
     g.ellipse(fx, fy, 2.5, 1.2, 0, 0, TAU);
     g.fill();
   }
-  g.fillStyle = T('#c8962e');
+  box(g, 4.59, 0.82, 36, 0.32, 0.32, 4, '#a87a2c');
+  const a = P(4.4, 1.7, 32);
+  const b = P(5.1, 0.26, 55);
+  const pivot = P(4.75, 0.98, 43.5);
+  g.strokeStyle = T('#795220');
+  g.lineWidth = 2.2;
+  g.lineCap = 'round';
   g.beginPath();
-  g.arc(top[0], top[1], 3, 0, TAU);
-  g.fill();
-  const a = P(3.6, 1.55, 46);
-  const b = P(4.35, 0.6, 72);
+  g.moveTo(pivot[0] + 3, pivot[1] - 2);
+  g.lineTo(top[0], top[1] - 1);
+  g.lineTo(pivot[0] - 3, pivot[1] + 2);
+  g.stroke();
   g.strokeStyle = T('#d4a24c');
   g.lineWidth = 5;
-  g.lineCap = 'round';
   g.beginPath();
   g.moveTo(a[0], a[1]);
   g.lineTo(b[0], b[1]);
@@ -336,32 +345,22 @@ function telescope({ g }: Scene): void {
   g.strokeStyle = T('#a87a2c');
   g.lineWidth = 6.5;
   g.beginPath();
-  g.moveTo(lerp(a[0], b[0], 0.55), lerp(a[1], b[1], 0.55));
-  g.lineTo(lerp(a[0], b[0], 0.6), lerp(a[1], b[1], 0.6));
+  g.moveTo(lerp(a[0], b[0], 0.45), lerp(a[1], b[1], 0.45));
+  g.lineTo(lerp(a[0], b[0], 0.55), lerp(a[1], b[1], 0.55));
   g.stroke();
+  g.fillStyle = T('#57453e');
+  g.beginPath();
+  g.arc(a[0], a[1], 2.8, 0, TAU);
+  g.fill();
+  g.fillStyle = T('#f4cb76');
+  g.beginPath();
+  g.arc(pivot[0] - 1.6, pivot[1] + 1.7, 1.7, 0, TAU);
+  g.fill();
   g.fillStyle = T('#fff2c2');
   g.beginPath();
   g.arc(b[0], b[1], 2.8, 0, TAU);
   g.fill();
   g.lineCap = 'butt';
-}
-
-function sideTable({ g }: Scene): void {
-  box(g, 8.45, 5.1, 0, 0.5, 0.5, 22, '#9c6b45');
-  const [lx, ly] = P(8.7, 5.35, 22);
-  g.strokeStyle = T('#6d6275');
-  g.lineWidth = 1.4;
-  g.beginPath();
-  g.moveTo(lx, ly);
-  g.lineTo(lx, ly - 18);
-  g.stroke();
-  g.fillStyle = T('#ffd6a0');
-  g.beginPath();
-  g.moveTo(lx - 7, ly - 16);
-  g.lineTo(lx + 7, ly - 16);
-  g.lineTo(lx + 4, ly - 26);
-  g.lineTo(lx - 4, ly - 26);
-  g.fill();
 }
 
 // An easel with a picture, where the character looks at images and PDFs.
@@ -456,8 +455,8 @@ type Piece = readonly [depth: number, draw: (s: Scene) => void, show?: (s: Scene
 
 const PIECES: Piece[] = [
   [2.1, bookshelf],
-  [2.9, globe],
-  [4.6, telescope],
+  [2.3, globe],
+  [5.8, telescope],
   [6.0, desk],
   [CHAIR.x + CHAIR.y, chairSeat],
   [CHAIR.x + CHAIR.y + 0.1, chairBack],
@@ -466,7 +465,6 @@ const PIECES: Piece[] = [
   [11.3, cat],
   [11.6, crates, (s) => s.act.kind === 'terminal' && s.act.variant === 'install'],
   [13.2, easel],
-  [13.6, sideTable],
 ];
 PIECES.sort((a, b) => a[0] - b[0]);
 

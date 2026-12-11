@@ -1,6 +1,6 @@
 import type { Quality } from '../quality.ts';
 import type { Layers, Room } from '../rooms.ts';
-import { stationFor } from '../stations.ts';
+import { CHAIR, stationFor } from '../stations.ts';
 import { bubbleFor, drawBubble, drawBug, ERROR_MS } from './bubble.ts';
 import { CHAR_SCALE, type Character, charTop, drawClaude } from './claude.ts';
 import { light } from './color.ts';
@@ -132,8 +132,6 @@ function drawAdditive(g: Ctx, r: Room, f: Frame, portal: number): void {
     }
     if (essentialOnly) return;
     const lamp = (0.18 + 0.5 * night) * lit;
-    const [lx, ly] = P(8.7, 5.35, 30);
-    glow(g, lx, ly, 70, '#ffc874', lamp * (a.kind === 'idle' && a.variant === 'lounge' ? 1 : 0.6));
     const [sx, sy] = P(0, 1.6, 86);
     glow(g, sx, sy, 45, '#ffd890', lamp * 0.7);
     const [fx, fy] = P(0.72, 8.45, 38);
@@ -169,7 +167,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   if (f.quality !== 'low') {
     drawRuneCircle(g, t, clamp((a.kind === 'summon' ? 1 : 0) + (o.helpers.length > 0 ? 0.7 : 0), 0, 1));
   }
-  drawWallsLive(g, t, f.sky, { todos: o.todos, portal, clock: f.clock });
+  drawWallsLive(g, t, { todos: o.todos, portal, clock: f.clock });
 
   const st = stationFor(a);
   const asleep = a.kind === 'idle' && a.variant !== 'lounge' && a.variant !== 'celebrate';
@@ -206,6 +204,10 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
     ],
   ];
   if (r.helpers.size > 0) actors.push(...helperItems(g, r, f));
+  let chairUse = r.seat === CHAIR ? r.seated : 0;
+  for (const helper of r.helpers.values()) {
+    if (helper.seat === CHAIR) chairUse = Math.max(chairUse, helper.seated);
+  }
   drawFurniture(
     {
       g,
@@ -216,6 +218,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
       failed: wall - o.errorAt < ERROR_MS,
       asleep,
       decor: r.decor,
+      chairUse,
     },
     actors,
   );
