@@ -10,18 +10,18 @@ import {
   tick,
   type VillageState,
 } from '../server/village.ts';
-import type { HookEvent } from '../shared/hook.ts';
+import { parseHookEvent } from '../shared/hook.ts';
 
 const cwd = '/home/ana/garden';
 // Outside git, a session folder is its own project.
 const ownFolder = (folder: string) => folder;
 
-function send(state: VillageState, now: number, event: Partial<HookEvent>, info?: SessionInfo): void {
-  applyEvent(state, { session_id: 's1', hook_event_name: 'Stop', cwd, ...event }, now, info);
+function send(state: VillageState, now: number, event: Record<string, unknown>, info?: SessionInfo): void {
+  applyEvent(state, parseHookEvent({ session_id: 's1', hook_event_name: 'Stop', cwd, ...event }), now, info);
 }
 
-function only(state: VillageState, now = 0) {
-  const { offices } = snapshot(state, now);
+function only(state: VillageState) {
+  const { offices } = snapshot(state);
   assert.equal(offices.length, 1);
   return offices[0] ?? assert.fail();
 }
@@ -153,9 +153,9 @@ test('a process end makes its office leave, and the office goes after the fade',
   assert.equal(only(state).leaving, true);
   assert.equal(look(state), 'leave/');
   tick(state, 7900);
-  assert.equal(snapshot(state, 7900).offices.length, 1);
+  assert.equal(snapshot(state).offices.length, 1);
   tick(state, 8000);
-  assert.equal(snapshot(state, 8000).offices.length, 0);
+  assert.equal(snapshot(state).offices.length, 0);
 });
 
 test('a session started inside another works in its office as a helper, and gets its own house when that one ends', () => {
@@ -178,6 +178,6 @@ test('a session started inside another works in its office as a helper, and gets
   assert.deepEqual(helpers, ['s2 Worker idle', 's3 Sub-worker coding', 'h1 Explore thinking']);
 
   endProcess(state, 10, 300);
-  const houses = snapshot(state, 300).offices.map((office) => `${office.name} ${office.helpers.length}`);
+  const houses = snapshot(state).offices.map((office) => `${office.name} ${office.helpers.length}`);
   assert.deepEqual(houses, ['Orchestra 0', 'Worker 2']);
 });

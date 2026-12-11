@@ -4,13 +4,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import type { Village } from '../shared/village.ts';
+import { startServer } from '../server/main.ts';
+import { type Village, villageSchema } from '../shared/village.ts';
 
 // An empty Claude config directory keeps this machine's running sessions out of the village.
-process.env.CLAUDE_CONFIG_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-server-'));
+const configDir = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-server-'));
+process.env.CLAUDE_CONFIG_DIR = configDir;
 const codexHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agentovo-codex-'));
 process.env.CODEX_HOME = codexHome;
-const { startServer } = await import('../server/main.ts');
 
 let village: Awaited<ReturnType<typeof startServer>>;
 let port: number;
@@ -20,7 +21,10 @@ before(async () => {
   port = Number(new URL(village.url).port);
 });
 
-after(() => village.close());
+after(async () => {
+  await village?.close();
+  await Promise.all([configDir, codexHome].map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});
 
 function post(body: string, headers: Record<string, string>, route = '/hook'): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -43,7 +47,11 @@ function readSnapshot(): Promise<Village> {
         const data = text.split('\n').find((line) => line.startsWith('data: '));
         if (data && text.includes('\n\n', text.indexOf(data))) {
           req.destroy();
-          resolve(JSON.parse(data.slice('data: '.length)));
+          try {
+            resolve(villageSchema.parse(JSON.parse(data.slice('data: '.length))));
+          } catch (error) {
+            reject(error);
+          }
         }
       });
     });
@@ -154,7 +162,7 @@ test('GET /events sends a snapshot with the office of a posted SessionStart', as
 });
 
 test('an office takes model and effort from the newest of its transcript and its hooks', async () => {
-  const transcript = path.join(process.env.CLAUDE_CONFIG_DIR ?? '', 's3.jsonl');
+  const transcript = path.join(configDir, 's3.jsonl');
   const answer = (model: string, at: number, effort?: string) =>
     `${JSON.stringify({ type: 'assistant', timestamp: new Date(at).toISOString(), effort, message: { model } })}\n`;
   await fs.writeFile(transcript, answer('claude-opus-5-5', Date.now() - 1000, 'high'));

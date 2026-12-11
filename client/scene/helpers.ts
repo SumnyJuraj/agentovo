@@ -23,29 +23,30 @@ export function helperItems(g: Ctx, r: Room, f: Frame): Item[] {
     const st = stationFor(s.helper.activity);
     const hasLetter = r.letter?.recipient === key && f.now < r.letter.until;
     const pos = stance(s, s.tier);
-    const [x, y] = pos.at;
     const size = CHAR_SCALE * s.tier.size * pos.size;
     const resting = rests(s);
-    const draw = () => {
-      g.save();
-      g.translate(x, y);
-      g.scale(size, size);
-      drawCharacter(g, s.helper.agent, {
-        t: f.t + s.seed,
-        tier: s.tier,
-        seed: s.seed,
-        pose: s.walking ? 'walk' : s.helper.activity.kind === 'thinking' && hasLetter ? 'letter' : st.pose,
-        face: s.face,
-        walking: s.walking,
-        sit: resting ? 1 : pos.sit,
-        glasses: !s.walking && st.glasses === true,
-        sleep: resting,
-        alpha: s.gone ? clamp(1 - (f.now - s.gone) / HELPER_FADE_MS, 0, 1) : clamp((f.now - s.born) / 400, 0, 1),
-        age: (f.wall - s.helper.activity.since) / 1000,
-        back: pos.back,
-      });
-      g.restore();
-    };
+    const draw = () =>
+      drawCharacter(
+        g,
+        s.helper.agent,
+        {
+          t: f.t + s.seed,
+          tier: s.tier,
+          seed: s.seed,
+          pose: s.walking ? 'walk' : s.helper.activity.kind === 'thinking' && hasLetter ? 'letter' : st.pose,
+          face: s.face,
+          walking: s.walking,
+          sit: resting ? 1 : pos.sit,
+          glasses: !s.walking && st.glasses === true,
+          sleep: resting,
+          alpha:
+            s.gone !== null ? clamp(1 - (f.now - s.gone) / HELPER_FADE_MS, 0, 1) : clamp((f.now - s.born) / 400, 0, 1),
+          age: (f.wall - s.helper.activity.since) / 1000,
+          back: pos.back,
+        },
+        pos.at,
+        size,
+      );
     return [pos.depth, draw];
   });
 }
@@ -77,8 +78,8 @@ export function drawHelperMarks(g: Ctx, r: Room, f: Frame): void {
   for (const s of r.helpers.values()) {
     drawParticles(g, s.fx);
     if (s.leaving) continue;
-    const errorAge = f.wall - s.helper.errorAt;
-    if (errorAge < ERROR_MS) drawBug(g, ...P(s.x, s.y), errorAge / 1000, f.t);
+    const { errorAt } = s.helper;
+    if (errorAt !== null && f.wall - errorAt < ERROR_MS) drawBug(g, ...P(s.x, s.y), (f.wall - errorAt) / 1000, f.t);
     const act = s.helper.activity;
     const bubble = bubbleFor(act, s.helper.errorAt, f.wall);
     if (!bubble || (s.walking && act.kind !== 'asking')) continue;

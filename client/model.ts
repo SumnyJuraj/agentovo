@@ -13,8 +13,8 @@ export function parseModel(id: string): Model {
   const v = m.match(new RegExp(`${family}-(\\d{1,2})(?!\\d)(?:-(\\d{1,2})(?!\\d))?`));
   let version = v?.[1] ? v[1] + (v[2] ? `.${v[2]}` : '') : '';
   if (!version) {
-    const old = m.match(/claude-(\d)-(\d)-/);
-    if (old) version = `${old[1]}.${old[2]}`;
+    const prefixMatch = m.match(/claude-(\d)-(\d)-/);
+    if (prefixMatch) version = `${prefixMatch[1]}.${prefixMatch[2]}`;
   }
   const name = family.charAt(0).toUpperCase() + family.slice(1);
   return { family, label: version ? `${name} ${version}` : name };

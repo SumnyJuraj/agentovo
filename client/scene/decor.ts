@@ -11,10 +11,10 @@ export type Palette = {
   rug2: string;
   chair: string;
 };
-export type Book = { shelf: number; u: number; w: number; h: number; c: string };
-export type Flower = { x: number; y: number; c: string; tuft: boolean };
+type Book = { shelf: number; u: number; w: number; h: number; c: string };
+type Flower = { x: number; y: number; c: string; tuft: boolean };
 // Width, indent and color of one line of code on the monitor.
-export type CodeLine = [number, number, string];
+type CodeLine = [number, number, string];
 
 // The look of one room. It comes from a hash of the office key, so an office keeps its room.
 export type Decor = {
@@ -47,7 +47,7 @@ export function makeDecor(key: string): Decor {
     const front = rand() < 0.5;
     const x = front ? -M + rand() * (N + 2 * M) : N + 0.1 + rand() * (M - 0.2);
     const y = front ? N + 0.1 + rand() * (M - 0.2) : -M + rand() * (N + 2 * M);
-    return { x, y, c: FLOWER_COLORS[Math.floor(rand() * 5)] ?? '#ffffff', tuft: rand() < 0.45 };
+    return { x, y, c: FLOWER_COLORS[Math.floor(rand() * FLOWER_COLORS.length)] ?? '#ffffff', tuft: rand() < 0.45 };
   });
   const codeLines = Array.from(
     { length: 16 },

@@ -23,7 +23,7 @@ function roomView(p: Spot, area: Box): View {
 
 // One glide of the camera from a view to the village or into a room. The room's middle travels in a straight line
 // on screen while the scale changes at an even rate, so the room stays in sight the whole way.
-export type Camera = { from: View; fromKey: string | null; key: string | null; start: number };
+type Camera = { from: View; fromKey: string | null; key: string | null; start: number };
 
 export function createCamera(): Camera {
   return { from: OVERVIEW, fromKey: null, key: null, start: 0 };

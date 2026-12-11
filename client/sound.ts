@@ -7,7 +7,7 @@ type Loop = (typeof LOOPS)[number];
 type Cue = (typeof CUES)[number];
 type Name = Loop | Cue;
 
-// Files in `client/public/sounds`, made once with the ElevenLabs sound effects API.
+// Files in `client/public/sounds`.
 const FILES: Record<Name, string> = {
   typing: 'typing',
   waiting: 'chime-waiting',
@@ -46,6 +46,17 @@ export function crossfadeLoop(src: Float32Array, sampleRate: number): Float32Arr
   }
   out.set(src.subarray(pad + fade, pad + length), fade);
   return out;
+}
+
+async function loadSound(ctx: AudioContext, name: Name): Promise<AudioBuffer | null> {
+  try {
+    const response = await fetch(`/sounds/${FILES[name]}.mp3`);
+    if (!response.ok) return null;
+    return await ctx.decodeAudioData(await response.arrayBuffer());
+  } catch (error) {
+    console.warn(`Cannot load sound ${name}`, error);
+    return null;
+  }
 }
 
 function seamlessLoop(ctx: AudioContext, raw: AudioBuffer): AudioBuffer {
@@ -97,7 +108,7 @@ export function createSound(): Sound {
 
   function start(): void {
     if (ctx) {
-      if (ctx.state === 'suspended' && !document.hidden) void ctx.resume();
+      if (ctx.state === 'suspended' && !document.hidden) void ctx.resume().catch(console.warn);
       return;
     }
     const c = new AudioContext();
@@ -105,12 +116,18 @@ export function createSound(): Sound {
     master = c.createGain();
     master.gain.value = MASTER;
     master.connect(c.destination);
-    const load = (name: Name) =>
-      fetch(`/sounds/${FILES[name]}.mp3`)
-        .then((r) => r.arrayBuffer())
-        .then((data) => c.decodeAudioData(data));
-    for (const name of LOOPS) void load(name).then((buffer) => loop(name, buffer));
-    for (const name of CUES) void load(name).then((buffer) => buffers.set(name, buffer));
+    for (const name of LOOPS) {
+      void loadSound(c, name)
+        .then((buffer) => {
+          if (buffer) loop(name, buffer);
+        })
+        .catch(console.warn);
+    }
+    for (const name of CUES) {
+      void loadSound(c, name).then((buffer) => {
+        if (buffer) buffers.set(name, buffer);
+      });
+    }
   }
 
   function loop(name: Loop, buffer: AudioBuffer): void {
@@ -149,8 +166,8 @@ export function createSound(): Sound {
   addEventListener('keydown', unlock);
   document.addEventListener('visibilitychange', () => {
     if (!ctx) return;
-    if (document.hidden) void ctx.suspend();
-    else if (wanted) void ctx.resume();
+    if (document.hidden) void ctx.suspend().catch(console.warn);
+    else if (wanted) void ctx.resume().catch(console.warn);
   });
 
   return {
@@ -158,7 +175,7 @@ export function createSound(): Sound {
       if (on !== wanted) {
         wanted = on;
         if (on && navigator.userActivation.hasBeenActive) start();
-        if (!on && ctx) void ctx.suspend();
+        if (!on && ctx) void ctx.suspend().catch(console.warn);
       }
       const before = seen;
       const now = before?.offices === offices ? before : see(offices);

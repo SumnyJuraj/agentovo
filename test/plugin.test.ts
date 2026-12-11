@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { z } from 'zod';
 import { isRegistered } from '../server/plugin.ts';
 
 const SPEC_EVENTS = [
@@ -33,9 +34,8 @@ const CURL_HOOK = {
 
 test('hooks.json posts every spec event through the async exec-form curl hook', async () => {
   const file = path.join(import.meta.dirname, '../plugin/hooks/hooks.json');
-  const { hooks } = JSON.parse(await readFile(file, 'utf8')) as {
-    hooks: Record<string, { matcher?: string; hooks: unknown[] }[]>;
-  };
+  const groups = z.array(z.object({ matcher: z.string().optional(), hooks: z.array(z.unknown()) }));
+  const { hooks } = z.object({ hooks: z.record(z.string(), groups) }).parse(JSON.parse(await readFile(file, 'utf8')));
   assert.deepEqual(Object.keys(hooks).sort(), [...SPEC_EVENTS].sort());
   for (const groups of Object.values(hooks)) {
     assert.equal(groups.length, 1);
@@ -46,8 +46,9 @@ test('hooks.json posts every spec event through the async exec-form curl hook', 
   }
 });
 
-test('isRegistered needs the enabled plugin and this repo as marketplace path', async () => {
+test('isRegistered needs the enabled plugin and this repo as marketplace path', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'agentovo-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
   const settingsPath = path.join(dir, 'settings.json');
   const settings = (root: string, enabled: boolean) => ({
     enabledPlugins: { 'agentovo@agentovo': enabled },

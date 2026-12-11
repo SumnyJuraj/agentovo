@@ -1,19 +1,10 @@
 import type { Office } from '../shared/village.ts';
+import { el } from './dom.ts';
 import type { House } from './houses.ts';
 import { parseModel } from './model.ts';
 import { visualAct } from './rooms.ts';
+import type { WallMs } from './time.ts';
 import { AGENT_NAMES, describe, duration, EFFORT_WORDS } from './words.ts';
-
-export function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-  text = '',
-): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = className;
-  e.textContent = text;
-  return e;
-}
 
 function section(title: string, ...rows: HTMLElement[]): HTMLElement {
   const s = el('section', '');
@@ -30,7 +21,7 @@ function doing(words: string, detail: string): HTMLElement {
 
 const TODO_MARK = { completed: '✓', in_progress: '›', pending: '·' };
 
-function current(o: Office, wall: number): HTMLElement {
+function current(o: Office, wall: WallMs): HTMLElement {
   const act = visualAct(o, wall);
   return doing(describe(act), act.kind === 'idle' || act.kind === 'leave' ? '' : act.detail);
 }
@@ -39,7 +30,7 @@ function history(o: Office): HTMLElement[] {
   return o.history.filter((a) => a.since !== o.activity.since).map((a) => doing(describe(a), a.detail));
 }
 
-export function renderPanel(panel: HTMLElement, o: House, wall: number): void {
+export function renderPanel(panel: HTMLElement, o: House, wall: WallMs): void {
   const facts: [string, string][] = [
     ['Agent', AGENT_NAMES[o.agent]],
     ['Model', o.model ? parseModel(o.model).label : 'unknown'],

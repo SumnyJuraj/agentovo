@@ -1,3 +1,4 @@
+import { context2d } from '../dom.ts';
 import { rgba } from './color.ts';
 import type { Ctx } from './iso.ts';
 
@@ -15,8 +16,7 @@ function sprite(color: string): OffscreenCanvas {
   const hit = sprites.get(color);
   if (hit) return hit;
   const c = new OffscreenCanvas(SPRITE, SPRITE);
-  const g = c.getContext('2d');
-  if (!g) throw new Error('2d context unavailable');
+  const g = context2d(c.getContext('2d'));
   const r = SPRITE / 2;
   const grad = g.createRadialGradient(r, r, 0, r, r, r);
   grad.addColorStop(0, rgba(color, 1));

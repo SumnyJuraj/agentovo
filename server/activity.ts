@@ -1,39 +1,37 @@
-import type { Activity, ActivityKind, Agent } from '../shared/village.ts';
+import type { ToolInput } from '../shared/hook.ts';
+import { baseName } from '../shared/path.ts';
+import type { Activity, ActivityLook, Agent } from '../shared/village.ts';
 
-// Reads only `tool_input` keys that survive the payload trim in `main.ts`.
-
-type Look = [kind: ActivityKind, variant: string];
-
-const toolLooks = new Map<string, Look>([
-  ['Edit', ['coding', '']],
-  ['MultiEdit', ['coding', '']],
-  ['Write', ['coding', '']],
-  ['NotebookEdit', ['coding', '']],
-  ['Read', ['reading', '']],
-  ['LSP', ['reading', '']],
-  ['Grep', ['searching', '']],
-  ['Glob', ['searching', '']],
-  ['ToolSearch', ['searching', '']],
-  ['WebSearch', ['web', 'search']],
-  ['WebFetch', ['web', 'fetch']],
-  ['EnterWorktree', ['terminal', 'git']],
-  ['ExitWorktree', ['terminal', 'git']],
-  ['BashOutput', ['terminal', 'watch']],
-  ['Monitor', ['terminal', 'watch']],
-  ['KillShell', ['terminal', 'stop']],
-  ['TaskStop', ['terminal', 'stop']],
-  ['TodoWrite', ['planning', '']],
-  ['TaskCreate', ['planning', '']],
-  ['TaskUpdate', ['planning', '']],
-  ['EnterPlanMode', ['planning', '']],
-  ['TaskList', ['planning', 'read']],
-  ['TaskGet', ['planning', 'read']],
-  ['Skill', ['magic', '']],
-  ['SendMessage', ['mail', '']],
-  ['Agent', ['summon', '']],
-  ['Task', ['summon', '']],
-  ['AskUserQuestion', ['asking', 'question']],
-  ['ExitPlanMode', ['asking', 'plan']],
+const toolLooks = new Map<string, ActivityLook>([
+  ['Edit', { kind: 'coding', variant: '' }],
+  ['MultiEdit', { kind: 'coding', variant: '' }],
+  ['Write', { kind: 'coding', variant: '' }],
+  ['NotebookEdit', { kind: 'coding', variant: '' }],
+  ['Read', { kind: 'reading', variant: '' }],
+  ['LSP', { kind: 'reading', variant: '' }],
+  ['Grep', { kind: 'searching', variant: '' }],
+  ['Glob', { kind: 'searching', variant: '' }],
+  ['ToolSearch', { kind: 'searching', variant: '' }],
+  ['WebSearch', { kind: 'web', variant: 'search' }],
+  ['WebFetch', { kind: 'web', variant: 'fetch' }],
+  ['EnterWorktree', { kind: 'terminal', variant: 'git' }],
+  ['ExitWorktree', { kind: 'terminal', variant: 'git' }],
+  ['BashOutput', { kind: 'terminal', variant: 'watch' }],
+  ['Monitor', { kind: 'terminal', variant: 'watch' }],
+  ['KillShell', { kind: 'terminal', variant: 'stop' }],
+  ['TaskStop', { kind: 'terminal', variant: 'stop' }],
+  ['TodoWrite', { kind: 'planning', variant: '' }],
+  ['TaskCreate', { kind: 'planning', variant: '' }],
+  ['TaskUpdate', { kind: 'planning', variant: '' }],
+  ['EnterPlanMode', { kind: 'planning', variant: '' }],
+  ['TaskList', { kind: 'planning', variant: 'read' }],
+  ['TaskGet', { kind: 'planning', variant: 'read' }],
+  ['Skill', { kind: 'magic', variant: '' }],
+  ['SendMessage', { kind: 'mail', variant: '' }],
+  ['Agent', { kind: 'summon', variant: '' }],
+  ['Task', { kind: 'summon', variant: '' }],
+  ['AskUserQuestion', { kind: 'asking', variant: 'question' }],
+  ['ExitPlanMode', { kind: 'asking', variant: 'plan' }],
 ]);
 
 const vendorTools = {
@@ -78,46 +76,42 @@ const vendorTools = {
 const program = (names: string) => new RegExp(`(^|&&|;|\\|)\\s*(${names})(\\s|$)`);
 
 // The first matching class wins, so a test run inside a git command line counts as a test.
-const bashLooks: [RegExp, Look][] = [
+const bashLooks: [RegExp, ActivityLook][] = [
   [
     /\b(pytest|jest|vitest|mocha|go test|cargo test|node --test|(npm|pnpm|yarn|bun)( run)? test|unittest|phpunit|rspec|ctest|playwright test)\b/,
-    ['terminal', 'test'],
+    { kind: 'terminal', variant: 'test' },
   ],
-  [/\bgit push\b|\bgh pr create\b/, ['terminal', 'push']],
-  [program('git|gh'), ['terminal', 'git']],
+  [/\bgit push\b|\bgh pr create\b/, { kind: 'terminal', variant: 'push' }],
+  [program('git|gh'), { kind: 'terminal', variant: 'git' }],
   [
     /\b(npm|pnpm|yarn|bun) (i|install|add|ci)\b|\bpip3? install\b|\buv (add|sync|pip)\b|\bcargo add\b|\bpoetry (add|install)\b|\bbrew install\b/,
-    ['terminal', 'install'],
+    { kind: 'terminal', variant: 'install' },
   ],
   [
     /\b(vercel|netlify|fly) deploy\b|\bkubectl (apply|rollout)\b|\bhelm (install|upgrade)\b|\bdocker push\b|\bterraform apply\b|\bdeploy\b/,
-    ['terminal', 'deploy'],
+    { kind: 'terminal', variant: 'deploy' },
   ],
   [
     /\b(eslint|prettier|ruff|black|flake8|mypy|pyright|basedpyright|clippy|rustfmt|gofmt|biome|stylelint)\b|\b(npm|pnpm|yarn) (run )?(lint|format)\b/,
-    ['terminal', 'lint'],
+    { kind: 'terminal', variant: 'lint' },
   ],
-  [/\b(build|make|tsc|webpack|gcc|cmake|compile)\b/, ['terminal', 'build']],
-  [/\b(psql|sqlite3|mysql|mongosh|redis-cli|prisma|alembic|duckdb)\b|\bmigrat/, ['terminal', 'db']],
-  [program('curl|wget'), ['web', 'fetch']],
-  [program('ls|cat|find|grep|rg|head|tail|tree'), ['searching', '']],
-  [/(^|&&|;|\|)\s*(python3?|node|deno|bun|ruby|java|uv run|go run|cargo run|\.\/)/, ['terminal', 'script']],
+  [/\b(build|make|tsc|webpack|gcc|cmake|compile)\b/, { kind: 'terminal', variant: 'build' }],
+  [/\b(psql|sqlite3|mysql|mongosh|redis-cli|prisma|alembic|duckdb)\b|\bmigrat/, { kind: 'terminal', variant: 'db' }],
+  [program('curl|wget'), { kind: 'web', variant: 'fetch' }],
+  [program('ls|cat|find|grep|rg|head|tail|tree'), { kind: 'searching', variant: '' }],
+  [
+    /(^|&&|;|\|)\s*(python3?|node|deno|bun|ruby|java|uv run|go run|cargo run|\.\/)/,
+    { kind: 'terminal', variant: 'script' },
+  ],
 ];
 
-// Prose an agent edits, and files it looks at rather than reads.
 const docFile = /\.(md|mdx|txt|rst|tex|adoc|org)$/i;
 const imageFile = /\.(png|jpe?g|gif|webp|svg|bmp|ico|pdf)$/i;
 
-export function toolActivity(
-  name: string,
-  input: Record<string, unknown>,
-  now: number,
-  agent: Agent = 'claude',
-): Activity {
+export function toolActivity(name: string, input: ToolInput, now: number, agent: Agent = 'claude'): Activity {
   const mapped = agent === 'claude' ? name : (vendorTools[agent].get(name) ?? name);
   const tool = canonicalToolName(mapped);
-  const [kind, variant] = toolLook(tool, input);
-  return { kind, variant, detail: toolDetail(tool, input), since: now };
+  return { ...toolLook(tool, input), detail: toolDetail(tool, input), since: now };
 }
 
 function canonicalToolName(name: string): string {
@@ -127,31 +121,28 @@ function canonicalToolName(name: string): string {
   return name;
 }
 
-function toolLook(name: string, input: Record<string, unknown>): Look {
+function toolLook(name: string, input: ToolInput): ActivityLook {
   if (name === 'Bash') {
-    const command = text(input.command).toLowerCase();
-    return bashLooks.find(([pattern]) => pattern.test(command))?.[1] ?? ['terminal', 'run'];
+    const command = (input.command ?? '').toLowerCase();
+    return bashLooks.find(([pattern]) => pattern.test(command))?.[1] ?? { kind: 'terminal', variant: 'run' };
   }
-  if (name.startsWith('mcp__')) return ['magic', ''];
-  const file = text(input.file_path) || text(input.path);
-  if ((name === 'Edit' || name === 'MultiEdit' || name === 'Write') && docFile.test(file)) return ['coding', 'docs'];
-  if (name === 'Read' && imageFile.test(file)) return ['reading', 'image'];
-  return toolLooks.get(name) ?? ['thinking', ''];
+  if (name.startsWith('mcp__')) return { kind: 'magic', variant: '' };
+  const file = (input.file_path ?? '') || (input.path ?? '');
+  if ((name === 'Edit' || name === 'MultiEdit' || name === 'Write') && docFile.test(file))
+    return { kind: 'coding', variant: 'docs' };
+  if (name === 'Read' && imageFile.test(file)) return { kind: 'reading', variant: 'image' };
+  return toolLooks.get(name) ?? { kind: 'thinking', variant: '' };
 }
 
-function toolDetail(name: string, input: Record<string, unknown>): string {
-  if (name === 'Bash') return line(text(input.description) || text(input.command));
-  if (name === 'Grep' || name === 'Glob') return line(text(input.pattern));
-  if (name === 'WebSearch' || name === 'ToolSearch') return line(text(input.query));
-  if (name === 'WebFetch') return URL.parse(text(input.url))?.host ?? '';
-  if (name === 'Agent' || name === 'Task') return line(text(input.description));
+function toolDetail(name: string, input: ToolInput): string {
+  if (name === 'Bash') return line((input.description ?? '') || (input.command ?? ''));
+  if (name === 'Grep' || name === 'Glob') return line(input.pattern ?? '');
+  if (name === 'WebSearch' || name === 'ToolSearch') return line(input.query ?? '');
+  if (name === 'WebFetch') return URL.parse(input.url ?? '')?.host ?? '';
+  if (name === 'Agent' || name === 'Task') return line(input.description ?? '');
   if (name.startsWith('mcp__')) return name.split('__')[1] ?? '';
-  const file = text(input.file_path) || text(input.notebook_path) || text(input.filePath) || text(input.path);
-  return file.split(/[\\/]/).pop() ?? '';
-}
-
-function text(value: unknown): string {
-  return typeof value === 'string' ? value : '';
+  const file = (input.file_path ?? '') || (input.notebook_path ?? '') || (input.filePath ?? '') || (input.path ?? '');
+  return baseName(file);
 }
 
 // The detail line under an island holds one short line.

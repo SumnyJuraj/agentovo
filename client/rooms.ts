@@ -1,13 +1,13 @@
-import type { Activity, Helper, Office } from '../shared/village.ts';
+import type { Activity, ActivityLook, Helper, Office } from '../shared/village.ts';
 import { type House, helperKey } from './houses.ts';
 import type { Spot } from './layout.ts';
 import { QUALITY, type Quality } from './quality.ts';
 import { companionTier, officeTier } from './scene/character.ts';
 import type { Tier } from './scene/claude.ts';
 import { type Decor, makeDecor } from './scene/decor.ts';
-import { DOVE_OUT } from './scene/dove.ts';
-import type { FlyerKind } from './scene/flyer.ts';
-import { P } from './scene/iso.ts';
+import { DOVE_END, DOVE_OUT } from './scene/dove.ts';
+import { FLYER_END, type FlyerKind } from './scene/flyer.ts';
+import { P, type Pt } from './scene/iso.ts';
 import { clamp } from './scene/math.ts';
 import { createFx, emit, type Fx } from './scene/particles.ts';
 import { RUG } from './scene/room.ts';
@@ -15,6 +15,7 @@ import {
   type Body,
   bodyAt,
   CHAIR,
+  type Facing,
   helperPlaces,
   helperSize,
   ownPlace,
@@ -22,15 +23,22 @@ import {
   type Seat,
   stationFor,
 } from './stations.ts';
+import type { PerfMs, WallMs } from './time.ts';
+
+export type VisualAct = ActivityLook | { kind: 'idle'; variant: 'lounge' | 'rest' | 'celebrate' };
+type ActKey<A extends VisualAct> = A extends VisualAct ? `${A['kind']}/${A['variant']}` : never;
+export type VisualKey = ActKey<VisualAct>;
+type VisualActivity = VisualAct & Pick<Activity, 'since' | 'detail'>;
+type VisualHelper = Omit<Helper, 'activity'> & { activity: VisualActivity };
 
 // A character on the floor, in tile units. `seat` is the seat it gets on or off, and `seated` how far it has sat
 // down there: 0 stands on the floor, 1 sits.
-export type Walker = { x: number; y: number; face: number; walking: boolean; seat: Seat | null; seated: number };
+export type Walker = { x: number; y: number; face: Facing; walking: boolean; seat: Seat | null; seated: number };
 
 // A drawn helper, or the main agent of a partner session in a project house (`partner`, its full look and size). It
 // outlives its helper to walk back into the rune circle and vanish there at `gone` (client ms).
 export type HelperSprite = Walker & {
-  helper: Helper;
+  helper: VisualHelper;
   partner: boolean;
   tier: Tier;
   fx: Fx;
@@ -38,7 +46,7 @@ export type HelperSprite = Walker & {
   place: Place;
   born: number;
   leaving: boolean;
-  gone: number;
+  gone: number | null;
 };
 
 export const HELPER_FADE_MS = 500;
@@ -53,10 +61,10 @@ export type Room = Walker & {
   decor: Decor;
   tier: Tier;
   fx: Fx;
-  target: [number, number];
+  target: Pt;
   wanderAt: number;
   // The activity the character acts out, and since when (client ms).
-  act: Activity;
+  act: VisualActivity;
   actAt: number;
   seen: Map<string, Activity>;
   dove: { at: number; sender: string } | null;
@@ -67,7 +75,7 @@ export type Room = Walker & {
   dark: number;
   // When the island appeared on screen (client ms); it rises and fades in from then.
   born: number;
-  gone: number;
+  gone: number | null;
   layers: Map<string, Layers>;
   // Where the island floats in the village; it glides towards its place in the layout. Null before the first layout.
   spot: Spot | null;
@@ -85,7 +93,7 @@ const ROOM_FADE_MS = 800;
 
 // The activity to act out. `wall` is Date.now(), the clock of the wire times. A waiting session reads on the rug
 // until its first task; a finished turn gets a short cheer and a quiet rest on the rug before sleep.
-export function visualAct(o: Office, wall: number): Activity {
+export function visualAct(o: Office, wall: WallMs): VisualActivity {
   const { kind, variant, since } = o.activity;
   if (o.leaving) return { ...o.activity, kind: 'leave', variant: '' };
   if (kind === 'arrive' && wall - since > ARRIVE_MS) return { ...o.activity, kind: 'idle', variant: 'lounge' };
@@ -95,9 +103,6 @@ export function visualAct(o: Office, wall: number): Activity {
     return { ...o.activity, variant: 'rest' };
   return o.activity;
 }
-
-export const isAsleep = (a: Activity): boolean =>
-  a.kind === 'idle' && a.variant !== 'lounge' && a.variant !== 'rest' && a.variant !== 'celebrate';
 
 export const sessionKey = (key: string): string => `session:${key}`;
 
@@ -126,7 +131,7 @@ function createRoom(o: House, now: number, quality: Quality): Room {
     flyer: null,
     dark: 0,
     born: now,
-    gone: 0,
+    gone: null,
     layers: new Map(),
     spot: null,
     helpers: new Map(),
@@ -168,7 +173,7 @@ function poof(fx: Fx, x: number, y: number, quality: Quality): void {
 }
 
 // Brings the rooms in line with the offices; a room without its office fades out, then goes.
-export function syncRooms(rooms: Map<string, Room>, offices: House[], now: number, quality: Quality): void {
+export function syncRooms(rooms: Map<string, Room>, offices: House[], now: PerfMs, quality: Quality): void {
   const seen = new Set<string>();
   for (const o of offices) {
     seen.add(o.key);
@@ -180,12 +185,12 @@ export function syncRooms(rooms: Map<string, Room>, offices: House[], now: numbe
     if (o.agent !== r.office.agent || o.model !== r.office.model) r.tier = officeTier(o.agent, o.model);
     if (o.leadKey !== r.office.leadKey) r.helpers.delete(sessionKey(o.leadKey));
     r.office = o;
-    r.gone = 0;
+    r.gone = null;
     syncFlights(r, now);
   }
   for (const [key, r] of rooms) {
     if (seen.has(key)) continue;
-    if (!r.gone) r.gone = now;
+    r.gone ??= now;
     if (now - r.gone > ROOM_FADE_MS) rooms.delete(key);
   }
 }
@@ -214,7 +219,7 @@ function syncFlights(r: Room, now: number): void {
 }
 
 // Moves a character one frame towards its target; false once it stands there.
-function walk(w: Walker, [tx, ty]: [number, number], dt: number): boolean {
+function walk(w: Walker, [tx, ty]: Pt, dt: number): boolean {
   const dx = tx - w.x;
   const dy = ty - w.y;
   const dist = Math.hypot(dx, dy);
@@ -239,7 +244,7 @@ function settle(w: Walker, seat: Seat | null, dt: number): void {
 
 // Takes a character one frame towards `target` and onto the seat there: it gets off another seat, walks, and sits
 // down. False once it has arrived.
-function go(w: Walker, target: [number, number], seat: Seat | null, dt: number): boolean {
+function go(w: Walker, target: Pt, seat: Seat | null, dt: number): boolean {
   if (w.seat && w.seat !== seat) {
     settle(w, null, dt);
     w.walking = true;
@@ -250,8 +255,20 @@ function go(w: Walker, target: [number, number], seat: Seat | null, dt: number):
   return false;
 }
 
+export function isAsleep({ kind, variant }: VisualAct): boolean {
+  return kind === 'idle' && variant !== 'lounge' && variant !== 'rest' && variant !== 'celebrate';
+}
+
+function roomAsleep(r: Room): boolean {
+  return (
+    !r.walking &&
+    isAsleep(r.act) &&
+    [...r.helpers.values()].every((s) => !s.leaving && !s.walking && isAsleep(s.helper.activity))
+  );
+}
+
 // Walks the character towards the station of its activity, and the helpers towards theirs.
-export function updateRoom(r: Room, dt: number, now: number, wall: number, quality: Quality): void {
+export function updateRoom(r: Room, dt: number, now: PerfMs, wall: WallMs, quality: Quality): void {
   const a = visualAct(r.office, wall);
   if (a.kind !== r.act.kind || a.variant !== r.act.variant) {
     r.actAt = now;
@@ -266,11 +283,14 @@ export function updateRoom(r: Room, dt: number, now: number, wall: number, quali
   } else r.target = [st.x, st.y];
   const own = ownPlace(st);
   if (!go(r, r.target, own.seat, dt) && !st.wander) r.face = st.face;
+  if (r.flyer && now - r.flyer.at >= FLYER_END * 1000) r.flyer = null;
+  if (r.dove !== null && now - r.dove.at >= DOVE_END * 1000) r.dove = null;
   updateHelpers(r, bodyAt({ ...own, x: r.target[0], y: r.target[1] }, r.tier.size), dt, now, wall, quality);
+  r.dark += ((roomAsleep(r) ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
 }
 
 // A partner session's main agent, acted out like the house's own.
-function partnerHelper(o: Office, wall: number): Helper {
+function partnerHelper(o: Office, wall: WallMs): VisualHelper {
   return {
     id: o.key,
     agent: o.agent,
@@ -281,8 +301,8 @@ function partnerHelper(o: Office, wall: number): Helper {
 }
 
 // Helpers appear in the rune circle with sparks, walk to their spots, and leave the same way.
-function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: number, quality: Quality): void {
-  const size = helperSize(r.office.helpers.length + r.office.partners.length);
+function updateHelpers(r: Room, main: Body, dt: number, now: PerfMs, wall: WallMs, quality: Quality): void {
+  const size = helperSize(r.office.helpers.length);
   const place = helperPlaces(main);
   const members = [
     ...r.office.partners.map((o) => ({
@@ -303,7 +323,7 @@ function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: numbe
     const p = place(stationFor(h.activity), tier.size);
     const s = r.helpers.get(key);
     if (s) {
-      Object.assign(s, { helper: h, tier, place: p, leaving: false, gone: 0 });
+      Object.assign(s, { helper: h, tier, place: p, leaving: false, gone: null });
     } else {
       const [x, y] = RUG;
       const fx = createFx();
@@ -323,7 +343,7 @@ function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: numbe
         place: p,
         born: now,
         leaving: false,
-        gone: 0,
+        gone: null,
       });
       poof(r.fx, x, y, quality);
     }
@@ -331,7 +351,7 @@ function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: numbe
   for (const [id, s] of r.helpers) {
     if (s.leaving) {
       if (go(s, RUG, null, dt)) continue;
-      if (!s.gone) {
+      if (s.gone === null) {
         s.gone = now;
         poof(r.fx, s.x, s.y, quality);
       }
@@ -344,7 +364,7 @@ function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: numbe
 export function roomAlpha(r: Room, now: number): number {
   let a = clamp((now - r.born) / 900, 0, 1);
   if (r.act.kind === 'leave') a = Math.min(a, clamp(1 - (now - r.actAt - LEAVE_FADE_AT) / 2500, 0, 1));
-  if (r.gone) a = Math.min(a, clamp(1 - (now - r.gone) / ROOM_FADE_MS, 0, 1));
+  if (r.gone !== null) a = Math.min(a, clamp(1 - (now - r.gone) / ROOM_FADE_MS, 0, 1));
   return a;
 }
 
@@ -354,7 +374,7 @@ export const isResting = (r: Room): boolean =>
   r.office.helpers.length === 0 &&
   [...r.helpers.values()].every((s) => s.leaving || s.helper.activity.kind === 'idle');
 
-function activityRank(a: Activity): number {
+function activityRank(a: VisualAct): number {
   if (a.kind === 'asking') return 5;
   if (a.kind === 'leave') return 0;
   if (a.kind !== 'idle') return 4;
@@ -386,9 +406,7 @@ export function roomActivity(r: Room) {
   return {
     status,
     monitor: monitor ? { activity: monitor.activity, errorAt: monitor.errorAt } : null,
-    asleep:
-      !helpers.some((s) => s.leaving) &&
-      residents.every(({ activity, walker }) => !walker.walking && isAsleep(activity)),
+    asleep: roomAsleep(r),
     coffee: acts.some((a) => a.kind === 'coding'),
     bookshelf: acts.some((a) => a.kind === 'reading' || a.kind === 'searching'),
     portal: acts.some((a) => a.kind === 'magic'),

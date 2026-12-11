@@ -1,12 +1,14 @@
+import { context2d } from '../dom.ts';
 import type { Quality } from '../quality.ts';
 import { isAsleep, type Layers, type Room, type RoomActivity, sessionKey } from '../rooms.ts';
 import { stationFor } from '../stations.ts';
+import type { PerfMs, WallMs } from '../time.ts';
 import { bubbleFor, drawBubble, drawBug, ERROR_MS } from './bubble.ts';
 import { characterTop, drawCharacter } from './character.ts';
 import { CHAR_SCALE, type Character } from './claude.ts';
 import { light } from './color.ts';
-import { DOVE_END, drawDove } from './dove.ts';
-import { drawFlyer, FLYER_END } from './flyer.ts';
+import { drawDove } from './dove.ts';
+import { drawFlyer } from './flyer.ts';
 import { drawFurniture, type Item } from './furniture.ts';
 import { glow, setEssentialGlowsOnly, withLighter } from './glow.ts';
 import { drawHelperMarks, drawHelperSparks, helperItems, stepHelperParticles } from './helpers.ts';
@@ -25,8 +27,8 @@ export type Frame = {
   quality: Quality;
   t: number;
   dt: number;
-  now: number;
-  wall: number;
+  now: PerfMs;
+  wall: WallMs;
   clock: Date;
   sky: Sky;
   cacheSky: Sky;
@@ -44,10 +46,6 @@ function drawBack(g: Ctx, r: Room, sky: Sky): void {
   drawWalls(g, r.decor.pal, sky);
 }
 
-function drawFront(g: Ctx, r: Room, sky: Sky): void {
-  drawIslandEdge(g, r.decor, sky.night);
-}
-
 // Layers are cached at scales in steps of 2^(1/4) to cap cache entries across sizes.
 const cacheScale = (px: number): number => 2 ** (Math.ceil(Math.log2(px) * 4) / 4);
 
@@ -56,8 +54,7 @@ const CACHE_MAX_PX = 4;
 
 function layer(px: number, quality: Quality, draw: (g: OffscreenCanvasRenderingContext2D) => void): OffscreenCanvas {
   const c = new OffscreenCanvas(Math.ceil(AREA.w * px), Math.ceil(AREA.h * px));
-  const g = c.getContext('2d');
-  if (!g) throw new Error('2d context unavailable');
+  const g = context2d(c.getContext('2d'));
   setEssentialGlowsOnly(g, quality === 'low');
   g.setTransform(px, 0, 0, px, -AREA.x * px, -AREA.y * px);
   draw(g);
@@ -96,12 +93,16 @@ function layers(r: Room, f: Frame, px: number): Layers | null {
   const sky = f.cacheSky;
   const live = light.night;
   light.night = sky.night;
-  const built: Layers = {
-    back: layer(scale, f.quality, (g) => drawBack(g, r, sky)),
-    front: layer(scale, f.quality, (g) => drawFront(g, r, sky)),
-    px: scale,
-  };
-  light.night = live;
+  let built: Layers;
+  try {
+    built = {
+      back: layer(scale, f.quality, (g) => drawBack(g, r, sky)),
+      front: layer(scale, f.quality, (g) => drawIslandEdge(g, r.decor, sky.night)),
+      px: scale,
+    };
+  } finally {
+    light.night = live;
+  }
   r.layers.set(key, built);
   const oldest = r.layers.keys().next().value;
   if (r.layers.size > 2 && oldest !== undefined) r.layers.delete(oldest);
@@ -151,9 +152,36 @@ function drawAdditive(g: Ctx, r: Room, f: Frame, state: RoomActivity, portal: nu
   });
 }
 
+function drawDimming(g: Ctx, dark: number): void {
+  if (dark > 0.01) {
+    path(g, [P(-0.4, -0.4, WH + 6), P(N, -0.4, WH + 6), P(N, -0.4), P(N, N), P(-0.4, N), P(-0.4, N, WH + 6)]);
+    g.fillStyle = `rgba(12,10,46,${0.6 * dark})`;
+    g.fill();
+  }
+}
+
+export function stepOfficeParticles(r: Room, f: Frame): void {
+  const pos = stance(r, r.tier);
+  const [x, y] = pos.at;
+  const a = r.act;
+  const k = r.tier;
+  const cs = CHAR_SCALE * k.size * pos.size;
+  const resting = !r.walking && isAsleep(a);
+  emitters(
+    r.fx,
+    { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl },
+    f.dt,
+    x,
+    y - 13 * cs,
+    f.quality,
+  );
+  stepParticles(r.fx, f.dt, f.quality);
+  stepHelperParticles(r, f);
+}
+
 // Draws one office in room coordinates. `px` is device pixels per room pixel.
 export function drawOffice(g: Ctx, r: Room, f: Frame, px: number, state: RoomActivity): void {
-  const { t, dt, now, wall } = f;
+  const { t, now, wall } = f;
   const o = r.office;
   const a = r.act;
   const { night } = f.sky;
@@ -176,7 +204,6 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number, state: RoomAct
   const [cx, cy] = pos.at;
   const k = r.tier;
   const cs = CHAR_SCALE * k.size * pos.size;
-  const [sw, sh] = [cs, cs];
   const hasLetter = r.letter?.recipient === sessionKey(o.leadKey) && now < r.letter.until;
   const ch: Character = {
     t: t + r.decor.phase,
@@ -192,67 +219,35 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number, state: RoomAct
     age: (now - r.actAt) / 1000,
     back: pos.back,
   };
-  const actors: Item[] = [
-    [
-      pos.depth,
-      () => {
-        g.save();
-        g.translate(cx, cy);
-        g.scale(sw, sh);
-        drawCharacter(g, o.agent, ch);
-        g.restore();
-      },
-    ],
-  ];
+  const actors: Item[] = [[pos.depth, () => drawCharacter(g, o.agent, ch, pos.at, cs)]];
   if (r.helpers.size > 0) actors.push(...helperItems(g, r, f));
   drawFurniture({ ...state, g, t, wall, decor: r.decor }, actors);
   if (built) blit(g, built.front, built.px);
-  else drawFront(g, r, f.sky);
+  else drawIslandEdge(g, r.decor, night);
 
-  r.dark += ((state.asleep ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
-  if (r.dark > 0.01) {
-    path(g, [P(-0.4, -0.4, WH + 6), P(N, -0.4, WH + 6), P(N, -0.4), P(N, N), P(-0.4, N), P(-0.4, N, WH + 6)]);
-    g.fillStyle = `rgba(12,10,46,${0.6 * r.dark})`;
-    g.fill();
-  }
+  drawDimming(g, r.dark);
 
   const headX = cx;
   const headY = cy - (characterTop(o.agent, k, ch.sit) + 4) * cs;
-  const lift = 13 * cs;
-  emitters(
-    r.fx,
-    { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl },
-    dt,
-    headX,
-    cy - lift,
-    f.quality,
-  );
-  stepParticles(r.fx, dt, f.quality);
-  stepHelperParticles(r, f);
-
   drawAdditive(g, r, f, state, portal);
 
   drawParticles(g, r.fx);
   drawHelperMarks(g, r, f);
-  if (wall - o.errorAt < ERROR_MS) drawBug(g, ...P(r.x, r.y), (wall - o.errorAt) / 1000, t);
+  if (o.errorAt !== null && wall - o.errorAt < ERROR_MS) drawBug(g, ...P(r.x, r.y), (wall - o.errorAt) / 1000, t);
   const bubble = bubbleFor(a, o.errorAt, wall);
   if (bubble && (!r.walking || a.kind === 'asking')) drawBubble(g, bubble, headX, headY, t);
   if (r.flyer !== null) {
     const s = (now - r.flyer.at) / 1000;
-    if (s >= FLYER_END) r.flyer = null;
-    else if (s >= 0) drawFlyer(g, r.flyer.kind, s);
+    if (s >= 0) drawFlyer(g, r.flyer.kind, s);
   }
   if (r.dove !== null) {
     const s = (now - r.dove.at) / 1000;
-    if (s >= DOVE_END) r.dove = null;
-    else {
-      const sender = r.helpers.get(r.dove.sender) ?? r;
-      const {
-        at: [x, y],
-        size,
-      } = stance(sender, sender.tier);
-      const scale = CHAR_SCALE * sender.tier.size * size;
-      drawDove(g, s, [x + 12 * scale * sender.face, y - 30 * scale], t);
-    }
+    const sender = r.helpers.get(r.dove.sender) ?? r;
+    const {
+      at: [x, y],
+      size,
+    } = stance(sender, sender.tier);
+    const scale = CHAR_SCALE * sender.tier.size * size;
+    drawDove(g, s, [x + 12 * scale * sender.face, y - 30 * scale], t);
   }
 }

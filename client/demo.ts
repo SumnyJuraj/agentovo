@@ -1,49 +1,52 @@
-import type { Activity, ActivityKind, Effort, Helper, Office, Todo } from '../shared/village.ts';
+import type { Activity, ActivityKind, ActivityLook, Effort, Helper, Office, Todo } from '../shared/village.ts';
 
-// Invented offices for the empty village and for measuring frame time.
+// Invented offices for the empty village.
 
-type Step = [ActivityKind, string, string];
+type Step = ActivityLook & { detail: string };
 
 // Every kind and variant, in the order each office walks through them.
 const STEPS: Step[] = [
-  ['coding', '', 'Cart.tsx'],
-  ['coding', 'docs', 'README.md'],
-  ['reading', '', 'routes.ts'],
-  ['reading', 'image', 'mockup.png'],
-  ['searching', '', 'useEffect\\('],
-  ['web', 'search', 'server-sent events in node'],
-  ['web', 'fetch', 'developer.mozilla.org'],
-  ['terminal', 'test', 'npm test'],
-  ['terminal', 'git', 'git commit -m "fix cart"'],
-  ['terminal', 'push', 'git push'],
-  ['terminal', 'install', 'npm install zod'],
-  ['terminal', 'deploy', 'vercel deploy'],
-  ['terminal', 'lint', 'ruff check .'],
-  ['terminal', 'build', 'npm run build'],
-  ['terminal', 'db', 'psql -c "select 1"'],
-  ['terminal', 'script', 'python train.py'],
-  ['terminal', 'run', 'npm run dev'],
-  ['terminal', 'watch', 'Training the model'],
-  ['terminal', 'stop', ''],
-  ['planning', '', ''],
-  ['planning', 'read', ''],
-  ['magic', '', 'github'],
-  ['mail', '', 'tester'],
-  ['summon', '', 'Explore the API routes'],
-  ['asking', 'question', ''],
-  ['asking', 'plan', ''],
-  ['asking', 'permission', 'rm -rf dist'],
-  ['thinking', 'prompt', ''],
-  ['thinking', '', ''],
-  ['compact', '', ''],
-  ['idle', 'done', ''],
-  ['arrive', '', ''],
-  ['idle', 'error', ''],
+  { kind: 'coding', variant: '', detail: 'Cart.tsx' },
+  { kind: 'coding', variant: 'docs', detail: 'README.md' },
+  { kind: 'reading', variant: '', detail: 'routes.ts' },
+  { kind: 'reading', variant: 'image', detail: 'mockup.png' },
+  { kind: 'searching', variant: '', detail: 'useEffect\\(' },
+  { kind: 'web', variant: 'search', detail: 'server-sent events in node' },
+  { kind: 'web', variant: 'fetch', detail: 'developer.mozilla.org' },
+  { kind: 'terminal', variant: 'test', detail: 'npm test' },
+  { kind: 'terminal', variant: 'git', detail: 'git commit -m "fix cart"' },
+  { kind: 'terminal', variant: 'push', detail: 'git push' },
+  { kind: 'terminal', variant: 'install', detail: 'npm install zod' },
+  { kind: 'terminal', variant: 'deploy', detail: 'vercel deploy' },
+  { kind: 'terminal', variant: 'lint', detail: 'ruff check .' },
+  { kind: 'terminal', variant: 'build', detail: 'npm run build' },
+  { kind: 'terminal', variant: 'db', detail: 'psql -c "select 1"' },
+  { kind: 'terminal', variant: 'script', detail: 'python train.py' },
+  { kind: 'terminal', variant: 'run', detail: 'npm run dev' },
+  { kind: 'terminal', variant: 'watch', detail: 'Training the model' },
+  { kind: 'terminal', variant: 'stop', detail: '' },
+  { kind: 'planning', variant: '', detail: '' },
+  { kind: 'planning', variant: 'read', detail: '' },
+  { kind: 'magic', variant: '', detail: 'github' },
+  { kind: 'mail', variant: '', detail: 'tester' },
+  { kind: 'summon', variant: '', detail: 'Explore the API routes' },
+  { kind: 'asking', variant: 'question', detail: '' },
+  { kind: 'asking', variant: 'plan', detail: '' },
+  { kind: 'asking', variant: 'permission', detail: 'rm -rf dist' },
+  { kind: 'thinking', variant: 'prompt', detail: '' },
+  { kind: 'thinking', variant: '', detail: '' },
+  { kind: 'compact', variant: '', detail: '' },
+  { kind: 'idle', variant: 'done', detail: '' },
+  { kind: 'arrive', variant: '', detail: '' },
+  { kind: 'idle', variant: 'error', detail: '' },
 ];
 
 // What helpers do: tools and the thinking between them.
 const HELPER_KINDS: ActivityKind[] = ['coding', 'reading', 'searching', 'web', 'terminal'];
-const HELPER_STEPS: Step[] = [...STEPS.filter(([kind]) => HELPER_KINDS.includes(kind)), ['thinking', '', '']];
+const HELPER_STEPS: Step[] = [
+  ...STEPS.filter(({ kind }) => HELPER_KINDS.includes(kind)),
+  { kind: 'thinking', variant: '', detail: '' },
+];
 const HELPER_TYPES = ['Explore', 'general-purpose', 'Plan'];
 
 const TODOS = [
@@ -84,106 +87,124 @@ const pick = <T>(list: T[], i: number): T => {
   return v;
 };
 
-function activity([kind, variant, detail]: Step, since: number): Activity {
-  return { kind, variant, detail, since };
+function activity(step: Step, since: number): Activity {
+  return { ...step, since };
 }
 
 function todosAt(done: number): Todo[] {
   return TODOS.map((text, i) => ({ text, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending' }));
 }
 
-const IDLE: Step = ['idle', '', ''];
+const IDLE: Step = { kind: 'idle', variant: '', detail: '' };
 
-// Next change per office key and helper id, in Date.now() ms, and the step each office is at.
-const next = new Map<string, number>();
-const stepAt = new Map<string, number>();
-let helperCount = 0;
+type Demo = { readonly offices: Office[]; tick(wall: number): boolean };
 
-function helper(type: string, wall: number): Helper {
-  helperCount += 1;
-  next.set(`helper${helperCount}`, wall + 2000 + Math.random() * 3000);
-  return {
-    id: `helper${helperCount}`,
-    agent: 'claude',
-    type,
-    activity: activity(pick(HELPER_STEPS, helperCount), wall),
-    errorAt: 0,
-  };
-}
+export function createDemo(start: number): Demo {
+  // Next change per office and helper, in Date.now() ms.
+  const next = new Map<string, number>();
+  const stepAt = new Map<string, number>();
+  let helperCount = 0;
 
-// Each helper moves on to another tool every few seconds; the office's count of helpers goes up or down by one.
-function tickHelpers(o: Office, seed: Seed, wall: number): Helper[] {
-  const base = seed.helpers ?? 0;
-  let helpers = o.helpers.map((h) => {
-    if (wall < (next.get(h.id) ?? 0)) return h;
-    next.set(h.id, wall + 2500 + Math.random() * 3000);
-    const a = activity(pick(HELPER_STEPS, Math.floor(Math.random() * HELPER_STEPS.length)), wall);
-    return { ...h, activity: a, errorAt: Math.random() < 0.1 ? wall : h.errorAt };
-  });
-  const due = `${o.key}:team`;
-  if (base > 0 && !seed.resting && wall >= (next.get(due) ?? 0)) {
-    next.set(due, wall + 6000 + Math.random() * 4000);
-    const drop = Math.floor(Math.random() * helpers.length);
-    if (helpers.length > base) helpers = helpers.filter((_, i) => i !== drop);
-    else helpers = [...helpers, helper(pick(HELPER_TYPES, helperCount), wall)];
-  }
-  return helpers.some((h, i) => h !== o.helpers[i]) || helpers.length !== o.helpers.length ? helpers : o.helpers;
-}
-
-export function createDemo(wall: number): Office[] {
-  return SEEDS.map((seed, i) => {
-    const key = `demo:${seed.name}`;
-    next.set(key, wall + 1500 + i * 900);
-    stepAt.set(key, i * 4);
-    const a = activity(seed.resting ? IDLE : pick(STEPS, i * 4), wall);
+  function helper(type: string, wall: number): Helper {
+    helperCount += 1;
+    next.set(`helper${helperCount}`, wall + 2000 + Math.random() * 3000);
     return {
-      key,
+      id: `helper${helperCount}`,
       agent: 'claude',
-      name: seed.name,
-      cwd: `~/projects/${seed.name}`,
-      project: `~/projects/${seed.project ?? seed.name}`,
-      desktop: seed.desktop === true,
-      startedAt: wall - (i + 1) * 730000,
-      model: seed.model,
-      effort: seed.effort,
-      activity: a,
-      errorAt: 0,
-      todos: i % 3 === 0 ? todosAt(i % 4) : [],
-      helpers: Array.from({ length: seed.helpers ?? 0 }, (_, h) => helper(pick(HELPER_TYPES, h), wall)),
-      history: [a],
-      leaving: false,
-      tools: 12 + i * 9,
+      type,
+      activity: activity(pick(HELPER_STEPS, helperCount), wall),
+      errorAt: null,
     };
-  });
-}
+  }
 
-// Moves each office on to its next step every few seconds. Returns the same array when nothing changed.
-export function tickDemo(offices: Office[], wall: number): Office[] {
-  let changed = false;
-  // Demo offices keep the order of SEEDS.
-  const out = offices.map((o, i) => {
-    const seed = pick(SEEDS, i);
-    const helpers = tickHelpers(o, seed, wall);
-    if (seed.resting || wall < (next.get(o.key) ?? 0)) {
-      if (helpers === o.helpers) return o;
-      changed = true;
-      return { ...o, helpers };
+  // Each helper moves on to another tool every few seconds; the office's count of helpers goes up or down by one.
+  function tickHelpers(o: Office, seed: Seed, wall: number): Helper[] {
+    const base = seed.helpers ?? 0;
+    const helpers = o.helpers.map((h) => {
+      if (wall < (next.get(h.id) ?? 0)) return h;
+      next.set(h.id, wall + 2500 + Math.random() * 3000);
+      const a = activity(pick(HELPER_STEPS, Math.floor(Math.random() * HELPER_STEPS.length)), wall);
+      return { ...h, activity: a, errorAt: Math.random() < 0.1 ? wall : h.errorAt };
+    });
+    const due = `${o.key}:team`;
+    if (base > 0 && !seed.resting && wall >= (next.get(due) ?? 0)) {
+      next.set(due, wall + 6000 + Math.random() * 4000);
+      const drop = Math.floor(Math.random() * helpers.length);
+      if (helpers.length > base) {
+        const dropped = helpers.splice(drop, 1)[0];
+        if (dropped) next.delete(dropped.id);
+      } else helpers.push(helper(pick(HELPER_TYPES, helperCount), wall));
     }
-    next.set(o.key, wall + 2600 + Math.random() * 3500);
-    changed = true;
-    const at = (stepAt.get(o.key) ?? 0) + 1;
-    stepAt.set(o.key, at);
-    const step = pick(STEPS, at);
-    const a = activity(step, wall);
-    return {
-      ...o,
-      helpers,
-      activity: a,
-      errorAt: Math.random() < 0.08 || (step[0] === 'idle' && step[1] === 'error') ? wall : o.errorAt,
-      todos: step[0] === 'planning' ? todosAt(Math.floor(Math.random() * 4)) : o.todos,
-      history: [a, ...o.history].slice(0, 4),
-      tools: o.tools + 1,
-    };
-  });
-  return changed ? out : offices;
+    return helpers.some((h, i) => h !== o.helpers[i]) || helpers.length !== o.helpers.length ? helpers : o.helpers;
+  }
+
+  function seedOffices(wall: number): Office[] {
+    return SEEDS.map((seed, i) => {
+      const key = `demo:${seed.name}`;
+      next.set(key, wall + 1500 + i * 900);
+      stepAt.set(key, i * 4);
+      const a = activity(seed.resting ? IDLE : pick(STEPS, i * 4), wall);
+      return {
+        key,
+        agent: 'claude',
+        name: seed.name,
+        cwd: `~/projects/${seed.name}`,
+        project: `~/projects/${seed.project ?? seed.name}`,
+        desktop: seed.desktop === true,
+        startedAt: wall - (i + 1) * 730000,
+        model: seed.model,
+        effort: seed.effort,
+        activity: a,
+        errorAt: null,
+        todos: i % 3 === 0 ? todosAt(i % 4) : [],
+        helpers: Array.from({ length: seed.helpers ?? 0 }, (_, h) => helper(pick(HELPER_TYPES, h), wall)),
+        history: [a],
+        leaving: false,
+        tools: 12 + i * 9,
+      };
+    });
+  }
+
+  function tickDemo(offices: Office[], wall: number): Office[] {
+    let changed = false;
+    // Demo offices keep the order of SEEDS.
+    const out = offices.map((o, i) => {
+      const seed = pick(SEEDS, i);
+      const helpers = tickHelpers(o, seed, wall);
+      if (seed.resting || wall < (next.get(o.key) ?? 0)) {
+        if (helpers === o.helpers) return o;
+        changed = true;
+        return { ...o, helpers };
+      }
+      next.set(o.key, wall + 2600 + Math.random() * 3500);
+      changed = true;
+      const at = (stepAt.get(o.key) ?? 0) + 1;
+      stepAt.set(o.key, at);
+      const step = pick(STEPS, at);
+      const a = activity(step, wall);
+      return {
+        ...o,
+        helpers,
+        activity: a,
+        errorAt: Math.random() < 0.08 || (step.kind === 'idle' && step.variant === 'error') ? wall : o.errorAt,
+        todos: step.kind === 'planning' ? todosAt(Math.floor(Math.random() * 4)) : o.todos,
+        history: [a, ...o.history].slice(0, 4),
+        tools: o.tools + 1,
+      };
+    });
+    return changed ? out : offices;
+  }
+
+  let offices = seedOffices(start);
+  return {
+    get offices() {
+      return offices;
+    },
+    tick(wall) {
+      const next = tickDemo(offices, wall);
+      if (next === offices) return false;
+      offices = next;
+      return true;
+    },
+  };
 }

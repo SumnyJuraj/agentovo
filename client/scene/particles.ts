@@ -1,12 +1,14 @@
-import type { Activity } from '../../shared/village.ts';
 import { QUALITY, type Quality } from '../quality.ts';
-import { hsl, rgba } from './color.ts';
+import type { VisualAct } from '../rooms.ts';
+import type { Facing } from '../stations.ts';
+import type { TierLevel } from './claude.ts';
+import { type HexColor, hsl, rgba } from './color.ts';
 import { glow, star4 } from './glow.ts';
 import { type Ctx, P, SANS } from './iso.ts';
 import { TAU } from './math.ts';
 
-export type Particle = {
-  type: 'text' | 'puff' | 'spark' | 'bubble' | 'paper';
+type Particle = {
+  type: 'text' | 'puff' | 'spark' | 'paper';
   x: number;
   y: number;
   vx?: number;
@@ -14,7 +16,7 @@ export type Particle = {
   grav?: number;
   life?: number;
   size?: number;
-  color?: string;
+  color?: HexColor;
   text?: string;
 };
 
@@ -80,13 +82,6 @@ export function drawParticles(g: Ctx, fx: Fx): void {
         g.arc(p.x, p.y, p.size * (0.6 + k * 1.2), 0, TAU);
         g.fill();
         break;
-      case 'bubble':
-        g.strokeStyle = rgba(p.color, a);
-        g.lineWidth = 0.9;
-        g.beginPath();
-        g.arc(p.x + Math.sin(p.age * 6) * 1.5, p.y, p.size, 0, TAU);
-        g.stroke();
-        break;
       case 'paper':
         g.save();
         g.translate(p.x, p.y);
@@ -114,7 +109,7 @@ export function drawSparks(g: Ctx, fx: Fx): void {
 const GLYPHS = ['{ }', '</>', '=>', '( )', ';', '#', 'fn', '01', '[ ]', '::', '&&', '++', 'λ', '✓'];
 const PROSE = ['Aa', '¶', '—', '“ ”', '§'];
 // What floats up from the terminal per command class; watching and stopping show nothing.
-const TERMINAL_SIGNS: Record<string, string[]> = {
+const TERMINAL_SIGNS: Partial<Record<Extract<VisualAct, { kind: 'terminal' }>['variant'], string[]>> = {
   test: ['✓'],
   lint: ['✓'],
   db: ['▦'],
@@ -128,21 +123,19 @@ const COMMAND_SIGNS = ['$', '>_', '{}', '01', '|'];
 
 const pick = <T>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
 
-export type Emitter = {
-  act: Pick<Activity, 'kind' | 'variant'>;
+type Emitter = {
+  act: VisualAct;
   walking: boolean;
-  face: number;
+  face: Facing;
   asleep: boolean;
-  tier: number;
+  tier: TierLevel;
 };
 
-// Effects per model look and per activity. (hx, hy) is the middle of the character's body.
-export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number, quality: Quality): void {
-  const { particleRate, sparkRate } = QUALITY[quality];
-  const sparks = sparkRate > 0;
-  dt *= particleRate;
-  const r = Math.random;
-  if (sparks && e.tier >= 4 && every(fx, 'ember', dt, 0.09)) {
+type Emission = { fx: Fx; dt: number; hx: number; hy: number; sparks: boolean };
+const r = Math.random;
+
+function modelParticles({ fx, dt, hx, hy, sparks }: Emission, { tier, act }: Emitter): void {
+  if (sparks && tier >= 4 && every(fx, 'ember', dt, 0.09)) {
     const color = r() < 0.6 ? '#ffb347' : '#ff6a2a';
     emit(fx, {
       type: 'spark',
@@ -155,10 +148,10 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number,
       color,
     });
   }
-  if (sparks && e.tier === 3 && every(fx, 'ember', dt, 0.4)) {
+  if (sparks && tier === 3 && every(fx, 'ember', dt, 0.4)) {
     emit(fx, { type: 'spark', x: hx + (r() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   }
-  if (e.act.kind === 'idle' && e.act.variant === 'celebrate' && every(fx, 'confetti', dt, 0.05)) {
+  if (act.kind === 'idle' && act.variant === 'celebrate' && every(fx, 'confetti', dt, 0.05)) {
     emit(fx, {
       type: 'paper',
       x: hx + (r() - 0.5) * 30,
@@ -171,7 +164,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number,
       color: hsl(r() * 360, 85, 65),
     });
   }
-  if (e.tier === 1 && every(fx, 'petal', dt, 1.6)) {
+  if (tier === 1 && every(fx, 'petal', dt, 1.6)) {
     emit(fx, {
       type: 'text',
       text: '✿',
@@ -184,23 +177,18 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number,
       color: '#ff9cc2',
     });
   }
+}
+
+// Effects per model look and per activity. (hx, hy) is the middle of the character's body.
+export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number, quality: Quality): void {
+  const { particleRate, sparkRate } = QUALITY[quality];
+  const sparks = sparkRate > 0;
+  dt *= particleRate;
+  const emission = { fx, dt, hx, hy, sparks };
+  modelParticles(emission, e);
   if (e.walking) return;
   const { kind, variant } = e.act;
-  if (kind === 'coding' && every(fx, 'glyph', dt, 0.28)) {
-    const [mx, my] = P(0.3, 5.3, 86);
-    const text = pick(variant === 'docs' ? PROSE : GLYPHS) ?? '';
-    emit(fx, {
-      type: 'text',
-      text,
-      x: mx + r() * 14,
-      y: my,
-      vx: 6 + r() * 8,
-      vy: -16 - r() * 8,
-      life: 2.4,
-      size: 7 + r() * 3,
-      color: hsl(r() * 360, 75, 72),
-    });
-  }
+  if (kind === 'coding' && every(fx, 'glyph', dt, 0.28)) codingParticles(emission, variant);
   if (kind === 'reading' && variant === 'image') {
     if (sparks && every(fx, 'view', dt, 0.3)) {
       const [ex, ey] = P(9.3, 3.75, 34);
@@ -229,37 +217,8 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number,
       color: search ? '#fff3a0' : '#8a6c9a',
     });
   }
-  if (sparks && kind === 'web' && every(fx, 'web', dt, 0.35)) {
-    const [bx, by] = variant === 'fetch' ? P(2.42, 0.92, 52) : P(4.35, 0.6, 76);
-    const color = r() < 0.5 ? '#bfe3ff' : '#fff3a0';
-    emit(fx, {
-      type: 'spark',
-      x: bx + (r() - 0.5) * 8,
-      y: by,
-      vx: (r() - 0.3) * 10,
-      vy: -12 - r() * 10,
-      life: 1.8,
-      size: 2 + r() * 1.5,
-      color,
-    });
-  }
-  if (kind === 'terminal' && every(fx, 'term', dt, 0.45)) {
-    const [sx, sy] = P(0.3, 5.3, 86);
-    const text = pick(TERMINAL_SIGNS[variant] ?? COMMAND_SIGNS);
-    if (text) {
-      emit(fx, {
-        type: 'text',
-        text,
-        x: sx + r() * 10,
-        y: sy,
-        vx: 4 + r() * 6,
-        vy: -14 - r() * 6,
-        life: 2,
-        size: 7,
-        color: '#7dffa8',
-      });
-    }
-  }
+  if (sparks && kind === 'web' && every(fx, 'web', dt, 0.35)) webParticles(emission, variant);
+  if (kind === 'terminal' && every(fx, 'term', dt, 0.45)) terminalParticles(emission, variant);
   if (kind === 'planning' && every(fx, 'chalk', dt, 0.3)) {
     emit(fx, {
       type: 'puff',
@@ -305,31 +264,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number,
       color: '#cfd8ff',
     });
   }
-  if (kind === 'compact' && every(fx, 'dust', dt, 0.18)) {
-    emit(fx, {
-      type: 'puff',
-      x: hx + 18 * e.face,
-      y: hy + 36,
-      vx: (r() - 0.5) * 20,
-      vy: -8,
-      life: 1.2,
-      size: 3 + r() * 3,
-      color: '#e8d8c8',
-    });
-    if (r() < 0.3) {
-      emit(fx, {
-        type: 'paper',
-        x: hx + (r() - 0.5) * 40,
-        y: hy + 30,
-        vx: (r() - 0.5) * 20,
-        vy: -20,
-        grav: 30,
-        life: 1.4,
-        size: r() * 3,
-        color: '#fffaf0',
-      });
-    }
-  }
+  if (kind === 'compact' && every(fx, 'dust', dt, 0.18)) compactParticles(emission, e.face);
   if (sparks && kind === 'thinking' && every(fx, 'think', dt, 0.28)) {
     const ang = r() * TAU;
     emit(fx, {
@@ -340,6 +275,81 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number,
       life: 1.3,
       size: 1.9,
       color: '#fff3a0',
+    });
+  }
+}
+
+function codingParticles({ fx }: Emission, variant: Extract<VisualAct, { kind: 'coding' }>['variant']): void {
+  const [mx, my] = P(0.3, 5.3, 86);
+  const text = pick(variant === 'docs' ? PROSE : GLYPHS) ?? '';
+  emit(fx, {
+    type: 'text',
+    text,
+    x: mx + r() * 14,
+    y: my,
+    vx: 6 + r() * 8,
+    vy: -16 - r() * 8,
+    life: 2.4,
+    size: 7 + r() * 3,
+    color: hsl(r() * 360, 75, 72),
+  });
+}
+
+function webParticles({ fx }: Emission, variant: Extract<VisualAct, { kind: 'web' }>['variant']): void {
+  const [bx, by] = variant === 'fetch' ? P(2.42, 0.92, 52) : P(4.35, 0.6, 76);
+  const color = r() < 0.5 ? '#bfe3ff' : '#fff3a0';
+  emit(fx, {
+    type: 'spark',
+    x: bx + (r() - 0.5) * 8,
+    y: by,
+    vx: (r() - 0.3) * 10,
+    vy: -12 - r() * 10,
+    life: 1.8,
+    size: 2 + r() * 1.5,
+    color,
+  });
+}
+
+function terminalParticles({ fx }: Emission, variant: Extract<VisualAct, { kind: 'terminal' }>['variant']): void {
+  const [sx, sy] = P(0.3, 5.3, 86);
+  const text = pick(TERMINAL_SIGNS[variant] ?? COMMAND_SIGNS);
+  if (text) {
+    emit(fx, {
+      type: 'text',
+      text,
+      x: sx + r() * 10,
+      y: sy,
+      vx: 4 + r() * 6,
+      vy: -14 - r() * 6,
+      life: 2,
+      size: 7,
+      color: '#7dffa8',
+    });
+  }
+}
+
+function compactParticles({ fx, hx, hy }: Emission, face: Facing): void {
+  emit(fx, {
+    type: 'puff',
+    x: hx + 18 * face,
+    y: hy + 36,
+    vx: (r() - 0.5) * 20,
+    vy: -8,
+    life: 1.2,
+    size: 3 + r() * 3,
+    color: '#e8d8c8',
+  });
+  if (r() < 0.3) {
+    emit(fx, {
+      type: 'paper',
+      x: hx + (r() - 0.5) * 40,
+      y: hy + 30,
+      vx: (r() - 0.5) * 20,
+      vy: -20,
+      grav: 30,
+      life: 1.4,
+      size: r() * 3,
+      color: '#fffaf0',
     });
   }
 }

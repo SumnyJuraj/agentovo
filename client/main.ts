@@ -1,8 +1,9 @@
-import type { Office, Village } from '../shared/village.ts';
+import { type Office, villageSchema } from '../shared/village.ts';
 import { aim, createCamera, OVERVIEW, progress, type View, viewAt } from './camera.ts';
-import { createDemo, tickDemo } from './demo.ts';
+import { createDemo } from './demo.ts';
+import { byId, context2d } from './dom.ts';
 import { groupHouses, type House, waitingResidents } from './houses.ts';
-import { type Connection, createHud, type Placement } from './hud.ts';
+import { createHud, type Placement } from './hud.ts';
 import { grid, HEADER, ROOM, row, type Spot, villageBox } from './layout.ts';
 import { arrange, loadOrder, moveTo, saveOrder } from './order.ts';
 import { QUALITY } from './quality.ts';
@@ -11,23 +12,16 @@ import { light } from './scene/color.ts';
 import { setEssentialGlowsOnly } from './scene/glow.ts';
 import { WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
-import { AREA, drawOffice, type Frame } from './scene/office.ts';
+import { AREA, drawOffice, type Frame, stepOfficeParticles } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
 import { createSettings, grouping, idleHouses, quality, sound } from './settings.ts';
 import { createSound } from './sound.ts';
+import { perfTime, wallTime } from './time.ts';
 import { describe } from './words.ts';
-
-function byId<T extends HTMLElement>(id: string, type: new () => T): T {
-  const e = document.getElementById(id);
-  if (!(e instanceof type)) throw new Error(`#${id} missing in index.html`);
-  return e;
-}
 
 const canvas = byId('scene', HTMLCanvasElement);
 const panel = byId('panel', HTMLElement);
-const ctx = canvas.getContext('2d');
-if (!ctx) throw new Error('2d context unavailable');
-const g = ctx;
+const g = context2d(canvas.getContext('2d'));
 
 let houses: House[] = [];
 let housesDirty = true;
@@ -59,12 +53,12 @@ resize();
 const rooms = new Map<string, Room>();
 let serverOffices: Office[] = [];
 let received = false;
-let demo: Office[] | null = null;
-const offices = (): Office[] => demo ?? serverOffices;
+let demo: ReturnType<typeof createDemo> | null = null;
+const offices = (): Office[] => demo?.offices ?? serverOffices;
 
 const cam = createCamera();
 let view: View = OVERVIEW;
-let frameNow = performance.now();
+let frameNow = perfTime(performance.now());
 
 let order = loadOrder();
 
@@ -84,14 +78,14 @@ quality.onChange(() => {
 });
 
 function startDemo(): void {
-  demo = createDemo(Date.now());
+  demo = createDemo(wallTime());
   housesDirty = true;
   refreshHud();
 }
 
 function refreshHud(): void {
   const r = cam.key ? rooms.get(cam.key) : undefined;
-  hud.update(offices(), r?.office ?? null, Date.now());
+  hud.update(offices(), r?.office ?? null, wallTime());
 }
 
 // Glides the camera into the room of `key`, or out to the village for null.
@@ -129,14 +123,24 @@ addEventListener(
 );
 
 function connect(): void {
-  const setConnection = (c: Connection) => hud.setConnection(c);
-  setConnection('connecting');
+  hud.setConnection('connecting');
   const events = new EventSource('/events');
-  events.onopen = () => setConnection('open');
-  events.onerror = () => setConnection(events.readyState === EventSource.CLOSED ? 'closed' : 'connecting');
+  events.onopen = () => hud.setConnection('open');
+  events.onerror = () => hud.setConnection(events.readyState === EventSource.CLOSED ? 'closed' : 'connecting');
   events.onmessage = (e: MessageEvent<string>) => {
-    const village: Village = JSON.parse(e.data);
-    serverOffices = village.offices;
+    let data: unknown;
+    try {
+      data = JSON.parse(e.data);
+    } catch {
+      console.warn('Invalid event stream JSON');
+      return;
+    }
+    const village = villageSchema.safeParse(data);
+    if (!village.success) {
+      console.warn('Invalid village snapshot', village.error.issues);
+      return;
+    }
+    serverOffices = village.data.offices;
     received = true;
     housesDirty = true;
     notify(serverOffices);
@@ -157,7 +161,7 @@ function layOut(): void {
       order,
       [...rooms.values()].map((r) => r.office),
     );
-    if (keys.join('\n') !== order.join('\n')) {
+    if (keys.length !== order.length || keys.some((key, index) => key !== order[index])) {
       order = keys;
       if (!demo) saveOrder(order);
     }
@@ -237,7 +241,7 @@ function hit(x: number, y: number): Room | null {
     const r = list[i];
     if (!r) continue;
     const p = r.spot;
-    if (!p || r.gone) continue;
+    if (!p || r.gone !== null) continue;
     const lx = (wx - p.x) / p.s;
     const ly = (wy - p.y) / p.s;
     if (lx >= AREA.x && lx <= AREA.x + AREA.w && ly >= AREA.y && ly <= AREA.y + AREA.h) return r;
@@ -350,11 +354,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function hasFadingRooms(): boolean {
-  for (const r of rooms.values()) if (r.gone) return true;
+  for (const r of rooms.values()) if (r.gone !== null) return true;
   return false;
 }
 
-function frame(now: number): void {
+function frame(timestamp: number): void {
+  const now = perfTime(timestamp);
   if (document.hidden) return;
   frameRequest = requestAnimationFrame(frame);
   const level = quality.value;
@@ -369,7 +374,7 @@ function frame(now: number): void {
   last = now;
   frameNow = now;
   const t = now / 1000;
-  const wall = Date.now();
+  const wall = wallTime();
   const clock = new Date(wall);
   const hour = clock.getHours() + clock.getMinutes() / 60;
   const step = Math.floor(hour * CACHE_STEPS_PER_HOUR);
@@ -377,9 +382,7 @@ function frame(now: number): void {
   light.night = sky.night;
 
   if (demo) {
-    const next = tickDemo(demo, wall);
-    if (next !== demo) {
-      demo = next;
+    if (demo.tick(wall)) {
       housesDirty = true;
       refreshHud();
     }
@@ -401,7 +404,7 @@ function frame(now: number): void {
     if (isResting(r) !== resting) layoutDirty = true;
   }
   const zoomed = cam.key ? rooms.get(cam.key) : undefined;
-  if (cam.key && (!zoomed || zoomed.gone)) focus(null);
+  if (cam.key && (!zoomed || zoomed.gone !== null)) focus(null);
   if (layoutDirty) layOut();
   glide(dt);
   const area = { x: 0, y: HEADER, w: width - panelWidth - 24, h: height - HEADER };
@@ -438,6 +441,7 @@ function frame(now: number): void {
     const y = (p.y + bob * p.s) * view.z + view.y;
     const inside = x + 210 * s > 0 && x - 210 * s < width && y + 380 * s > 0 && y + SIGN_TOP * s < height;
     if (!inside || alpha <= 0) continue;
+    stepOfficeParticles(r, f);
     g.save();
     g.globalAlpha = alpha;
     g.translate(x, y + rise * s);

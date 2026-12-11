@@ -1,3 +1,4 @@
+import { baseName } from '../shared/path.ts';
 import type { Helper, Office } from '../shared/village.ts';
 
 // One house in the village: an office and, when houses are grouped by project, the other sessions of its project.
@@ -5,7 +6,6 @@ import type { Helper, Office } from '../shared/village.ts';
 export type HouseHelper = Helper & { owner: string };
 export type House = Omit<Office, 'helpers'> & { leadKey: string; partners: Office[]; helpers: HouseHelper[] };
 
-const folderName = (folder: string): string => folder.split(/[\\/]/).pop() || folder;
 const ownedHelpers = (o: Office): HouseHelper[] => o.helpers.map((h) => ({ ...h, owner: o.key }));
 export const helperKey = (owner: string, id: string): string => `helper:${JSON.stringify([owner, id])}`;
 
@@ -33,7 +33,7 @@ export function groupHouses(offices: Office[], byProject: boolean): House[] {
     if (!partners.length) return house;
     return {
       ...house,
-      name: folderName(project),
+      name: baseName(project) || project,
       cwd: project,
       todos: [...lead.todos, ...partners.flatMap((o) => o.todos)],
       tools: list.reduce((sum, o) => sum + o.tools, 0),

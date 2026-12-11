@@ -4,11 +4,12 @@ import { groupHouses, waitingResidents } from '../client/houses.ts';
 import { grid, ISLAND, row, type Spot, villageBox } from '../client/layout.ts';
 import { parseModel } from '../client/model.ts';
 import { arrange, moveTo } from '../client/order.ts';
-import { isResting, type Room, roomActivity, syncRooms, updateRoom } from '../client/rooms.ts';
+import { isResting, type Room, roomActivity, syncRooms, updateRoom, visualAct } from '../client/rooms.ts';
 import { officeTier } from '../client/scene/character.ts';
 import { crossfadeLoop } from '../client/sound.ts';
 import { bodyAt, clearance, helperPlaces, helperSize, ownPlace, stationFor } from '../client/stations.ts';
-import type { Activity, Office } from '../shared/village.ts';
+import { perfTime, wallTime } from '../client/time.ts';
+import type { Activity, ActivityLook, Office } from '../shared/village.ts';
 
 test('model id gives the family and label of the look', () => {
   const cases: [string, string, string][] = [
@@ -93,8 +94,49 @@ test('crossfadeLoop strips edge padding and wraps cleanly with no jump', () => {
   for (let i = 0; i < sr; i++) assert.ok(Math.abs(out[i] ?? 0) <= 1.5);
 });
 
-function activity(kind: Activity['kind'], variant = '', since = 1, detail = ''): Activity {
-  return { kind, variant, detail, since };
+test('a project house rests when its last working session finishes', () => {
+  const wall = wallTime();
+  const idle: Office['activity'] = { kind: 'idle', variant: '', detail: '', since: wall };
+  const working: Office['activity'] = { kind: 'thinking', variant: '', detail: '', since: wall };
+  const lead: Office = {
+    key: 'lead',
+    agent: 'claude',
+    name: 'Lead',
+    cwd: '/garden',
+    project: '/garden',
+    desktop: false,
+    startedAt: wall - 100,
+    model: '',
+    effort: null,
+    activity: idle,
+    errorAt: null,
+    todos: [],
+    helpers: [],
+    history: [],
+    leaving: false,
+    tools: 2,
+  };
+  const partner: Office = { ...lead, key: 'partner', startedAt: wall, activity: working, tools: 3 };
+  const rooms = new Map<string, Room>();
+  const perf = perfTime(0);
+  const houses = groupHouses([partner, lead], true);
+  assert.equal(houses.length, 1);
+  assert.equal(houses[0]?.key, 'project:/garden');
+  assert.equal(houses[0]?.tools, 5);
+  syncRooms(rooms, houses, perf, 'low');
+  const room = rooms.get('project:/garden') ?? assert.fail('missing project house');
+  updateRoom(room, 0, perf, wall, 'low');
+  assert.equal(isResting(room), false);
+
+  const done: Office['activity'] = { kind: 'idle', variant: 'done', detail: '', since: wall };
+  assert.deepEqual(visualAct({ ...lead, activity: done }, wall), { ...done, variant: 'celebrate' });
+  syncRooms(rooms, groupHouses([lead, { ...partner, activity: done }], true), perf, 'low');
+  updateRoom(room, 0, perf, wall, 'low');
+  assert.equal(isResting(room), true);
+});
+
+function activity(look: ActivityLook, since = 1, detail = ''): Activity {
+  return { ...look, detail, since };
 }
 
 function office(key: string, agent: Office['agent'], overrides: Partial<Office> = {}): Office {
@@ -108,8 +150,8 @@ function office(key: string, agent: Office['agent'], overrides: Partial<Office> 
     startedAt: 1,
     model: '',
     effort: null,
-    activity: activity('idle'),
-    errorAt: 0,
+    activity: activity({ kind: 'idle', variant: '' }),
+    errorAt: null,
     todos: [],
     helpers: [],
     history: [],
@@ -120,30 +162,63 @@ function office(key: string, agent: Office['agent'], overrides: Partial<Office> 
 }
 
 test('a project room reflects partner and helper work while its lead sleeps', () => {
-  const wall = 200_000;
+  const wall = wallTime();
   const lead = office('lead', 'claude', {
-    helpers: [{ id: 'editor', type: 'Editor', agent: 'claude', activity: activity('idle'), errorAt: 0 }],
+    helpers: [
+      {
+        id: 'editor',
+        type: 'Editor',
+        agent: 'claude',
+        activity: activity({ kind: 'idle', variant: '' }),
+        errorAt: null,
+      },
+    ],
   });
   const partner = office('partner', 'codex', {
     startedAt: 2,
-    activity: activity('terminal', 'install', wall, 'npm install'),
+    activity: activity({ kind: 'terminal', variant: 'install' }, wall, 'npm install'),
     todos: [{ text: 'Install package', status: 'in_progress' }],
     helpers: [
-      { id: 'editor', type: 'Editor', agent: 'agy', activity: activity('coding'), errorAt: 0 },
-      { id: 'reader', type: 'Reader', agent: 'agy', activity: activity('reading', 'docs'), errorAt: 0 },
-      { id: 'wizard', type: 'Wizard', agent: 'agy', activity: activity('magic'), errorAt: 0 },
-      { id: 'summoner', type: 'Summoner', agent: 'agy', activity: activity('summon'), errorAt: 0 },
-      { id: 'waiter', type: 'Waiter', agent: 'agy', activity: activity('asking', 'permission', wall), errorAt: 0 },
+      {
+        id: 'editor',
+        type: 'Editor',
+        agent: 'agy',
+        activity: activity({ kind: 'coding', variant: '' }),
+        errorAt: null,
+      },
+      {
+        id: 'reader',
+        type: 'Reader',
+        agent: 'agy',
+        activity: activity({ kind: 'reading', variant: '' }),
+        errorAt: null,
+      },
+      { id: 'wizard', type: 'Wizard', agent: 'agy', activity: activity({ kind: 'magic', variant: '' }), errorAt: null },
+      {
+        id: 'summoner',
+        type: 'Summoner',
+        agent: 'agy',
+        activity: activity({ kind: 'summon', variant: '' }),
+        errorAt: null,
+      },
+      {
+        id: 'waiter',
+        type: 'Waiter',
+        agent: 'agy',
+        activity: activity({ kind: 'asking', variant: 'permission' }, wall),
+        errorAt: null,
+      },
     ],
   });
   const rooms = new Map<string, Room>();
   const houses = groupHouses([lead, partner], true);
-  syncRooms(rooms, houses, 0, 'low');
+  syncRooms(rooms, houses, perfTime(0), 'low');
   const r = rooms.get('project:/repo');
   assert.ok(r);
-  updateRoom(r, 1, 1000, wall, 'low');
+  updateRoom(r, 1, perfTime(1000), wall, 'low');
   const state = roomActivity(r);
   assert.equal(state.asleep, false);
+  assert.equal(r.dark, 0);
   assert.equal(state.monitor?.activity.detail, 'npm install');
   assert.equal(state.status.kind, 'asking');
   assert.equal(r.helpers.size, 7);
@@ -156,44 +231,47 @@ test('a project room reflects partner and helper work while its lead sleeps', ()
 });
 
 test('a project room tracks resident transitions and keeps its identity when the lead changes', () => {
-  const wall = 200_000;
+  const wall = wallTime();
   const lead = office('lead', 'claude');
-  const partner = office('partner', 'codex', { startedAt: 2, activity: activity('arrive') });
+  const partner = office('partner', 'codex', { startedAt: 2, activity: activity({ kind: 'arrive', variant: '' }) });
   const helper = {
     id: 'runner',
     type: 'Runner',
     agent: 'agy',
-    activity: activity('idle'),
-    errorAt: 0,
+    activity: activity({ kind: 'idle', variant: '' }),
+    errorAt: null,
   } satisfies Office['helpers'][number];
   const rooms = new Map<string, Room>();
-  syncRooms(rooms, groupHouses([lead, partner], true), 0, 'low');
+  syncRooms(rooms, groupHouses([lead, partner], true), perfTime(0), 'low');
   const r = rooms.get('project:/repo');
   assert.ok(r);
-  updateRoom(r, 1, 1000, wall, 'low');
+  updateRoom(r, 1, perfTime(1000), wall, 'low');
   assert.equal(isResting(r), true);
   assert.equal(roomActivity(r).status.variant, 'lounge');
   assert.equal(roomActivity(r).asleep, false);
 
-  partner.activity = activity('idle', 'done', wall);
+  partner.activity = activity({ kind: 'idle', variant: 'done' }, wall);
   partner.helpers = [helper];
-  syncRooms(rooms, groupHouses([lead, partner], true), 1000, 'low');
-  updateRoom(r, 1, 2000, wall, 'low');
+  syncRooms(rooms, groupHouses([lead, partner], true), perfTime(1000), 'low');
+  updateRoom(r, 1, perfTime(2000), wall, 'low');
   assert.equal(roomActivity(r).status.variant, 'celebrate');
   assert.equal(roomActivity(r).asleep, false);
-  for (let i = 0; i < 10; i++) updateRoom(r, 1, 3000 + i * 1000, wall + 121_000, 'low');
+  partner.activity = activity({ kind: 'idle', variant: 'done' }, wall - 121_000);
+  syncRooms(rooms, groupHouses([lead, partner], true), perfTime(2000), 'low');
+  for (let i = 0; i < 10; i++) updateRoom(r, 1, perfTime(3000 + i * 1000), wall, 'low');
   assert.equal(roomActivity(r).asleep, true);
+  assert.equal(r.dark, 1);
 
-  partner.activity = activity('thinking', 'prompt', wall + 1);
-  helper.activity = activity('terminal', 'deploy', wall + 1);
-  syncRooms(rooms, groupHouses([lead, partner], true), 14_000, 'low');
+  partner.activity = activity({ kind: 'thinking', variant: 'prompt' }, wall + 1);
+  helper.activity = activity({ kind: 'terminal', variant: 'deploy' }, wall + 1);
+  syncRooms(rooms, groupHouses([lead, partner], true), perfTime(14_000), 'low');
   assert.equal(r.dove?.at, 14_000);
   assert.equal(r.letter?.until, 18_500);
   assert.equal(r.flyer?.kind, 'rocket');
 
   const dove = r.dove;
   lead.leaving = true;
-  syncRooms(rooms, groupHouses([lead, partner], true), 15_000, 'low');
+  syncRooms(rooms, groupHouses([lead, partner], true), perfTime(15_000), 'low');
   assert.equal(rooms.get(r.key), r);
   assert.deepEqual(r.tier, officeTier('codex', ''));
   assert.equal(r.dove, dove);

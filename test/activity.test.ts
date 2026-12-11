@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stationFor } from '../client/stations.ts';
 import { toolActivity } from '../server/activity.ts';
+import { parseHookEvent } from '../shared/hook.ts';
 
 test('toolActivity maps each tool of the spec table to kind, variant and detail', () => {
   const rows: [string, Record<string, unknown>, string, string, string][] = [
@@ -45,7 +46,9 @@ test('toolActivity maps each tool of the spec table to kind, variant and detail'
     ['SomeFutureTool', {}, 'thinking', '', ''],
   ];
   for (const [name, input, kind, variant, detail] of rows) {
-    const activity = toolActivity(name, input, 7);
+    const event = parseHookEvent({ session_id: 's1', hook_event_name: 'PreToolUse', tool_input: input });
+    assert.equal(event.hook_event_name, 'PreToolUse');
+    const activity = toolActivity(name, event.tool_input ?? {}, 7);
     assert.deepEqual(activity, { kind, variant, detail, since: 7 }, `${name} ${JSON.stringify(input)}`);
     if (kind === 'web') assert.equal(stationFor(activity).pose, 'telescope', name);
   }

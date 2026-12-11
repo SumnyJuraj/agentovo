@@ -1,18 +1,14 @@
 import type { Office } from '../shared/village.ts';
+import { byId, el } from './dom.ts';
 import { type House, waitingResidents } from './houses.ts';
-import { el, renderPanel } from './panel.ts';
+import { renderPanel } from './panel.ts';
+import type { WallMs } from './time.ts';
 
 // The sign of a small island in the idle row stays big enough to read.
 const SMALL_SIGN = 0.5;
 
 const DESKTOP_MARK =
   '<svg viewBox="0 0 12 10" width="12" height="10" aria-label="desktop app"><rect x="0.5" y="0.5" width="11" height="7" rx="1" fill="none" stroke="currentColor"/><rect x="4" y="8.5" width="4" height="1" fill="currentColor"/></svg>';
-
-function byId(id: string): HTMLElement {
-  const e = document.getElementById(id);
-  if (!e) throw new Error(`#${id} missing in index.html`);
-  return e;
-}
 
 // Where one office's sign and info line go this frame. A small island has no info line.
 export type Placement = {
@@ -40,23 +36,23 @@ type Tag = {
   lineHidden: boolean;
 };
 
-export type Connection = 'connecting' | 'open' | 'closed';
+type Connection = 'connecting' | 'open' | 'closed';
 
-export type Hud = {
+type Hud = {
   place(list: Placement[], room: { top: number; bottom: number }): void;
-  update(offices: Office[], focus: House | null, wall: number): void;
+  update(offices: Office[], focus: House | null, wall: WallMs): void;
   setConnection(c: Connection): void;
 };
 
 export function createHud(onDemo: () => void): Hud {
   const tags = new Map<string, Tag>();
-  const layer = byId('tags');
-  const waiting = byId('waiting');
-  const empty = byId('empty');
-  const conn = byId('conn');
-  const panel = byId('panel');
+  const layer = byId('tags', HTMLElement);
+  const waiting = byId('waiting', HTMLElement);
+  const empty = byId('empty', HTMLElement);
+  const conn = byId('conn', HTMLElement);
+  const panel = byId('panel', HTMLElement);
 
-  byId('demo').addEventListener('click', onDemo);
+  byId('demo', HTMLElement).addEventListener('click', onDemo);
 
   function tagFor(o: Office): Tag {
     const hit = tags.get(o.key);
