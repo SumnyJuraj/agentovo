@@ -1,4 +1,5 @@
 import type { Office } from '../shared/village.ts';
+import { waitingResidents } from './houses.ts';
 
 const LOOPS = ['typing'] as const;
 const CUES = ['waiting', 'done', 'arrive', 'leave'] as const;
@@ -68,7 +69,7 @@ function see(offices: Office[]): Seen {
   return {
     offices,
     typing: live.some((o) => typing(o.activity) || o.helpers.some((h) => typing(h.activity))),
-    waiting: new Set(live.filter((o) => o.activity.kind === 'asking').map((o) => `${o.key}:${o.activity.since}`)),
+    waiting: new Set(waitingResidents(offices).map(({ key, since }) => `${key}:${since}`)),
     done: new Set(
       live
         .filter((o) => o.activity.kind === 'idle' && o.activity.variant === 'done')

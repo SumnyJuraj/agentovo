@@ -1,6 +1,6 @@
 import type { Quality } from '../quality.ts';
-import type { Layers, Room } from '../rooms.ts';
-import { CHAIR, stationFor } from '../stations.ts';
+import { isAsleep, type Layers, type Room, type RoomActivity, sessionKey } from '../rooms.ts';
+import { stationFor } from '../stations.ts';
 import { bubbleFor, drawBubble, drawBug, ERROR_MS } from './bubble.ts';
 import { characterTop, drawCharacter } from './character.ts';
 import { CHAR_SCALE, type Character } from './claude.ts';
@@ -113,18 +113,17 @@ function blit(g: Ctx, c: OffscreenCanvas, px: number): void {
 }
 
 // Room glows and spark particles in one `'lighter'` batch.
-function drawAdditive(g: Ctx, r: Room, f: Frame, portal: number): void {
-  const a = r.act;
+function drawAdditive(g: Ctx, r: Room, f: Frame, state: RoomActivity, portal: number): void {
   const { night } = f.sky;
-  const activeMonitor = a.kind === 'coding' || a.kind === 'terminal';
-  const activePortal = a.kind === 'magic';
+  const activeMonitor = state.monitor !== null;
+  const activePortal = state.portal;
   const essentialOnly = f.quality === 'low';
   if (essentialOnly && !activeMonitor && !activePortal) return;
   const lit = 1 - 0.9 * r.dark;
   withLighter(g, () => {
     if (!essentialOnly || activeMonitor) {
       const [mx, my] = P(0.4, 5.3, 64);
-      const screen = a.kind === 'terminal' ? '#5dff9a' : '#7fc8ff';
+      const screen = state.monitor?.activity.kind === 'terminal' ? '#5dff9a' : '#7fc8ff';
       glow(g, mx, my, 40, screen, (activeMonitor ? 0.45 : 0.12) * lit, activeMonitor);
     }
     if (!essentialOnly || activePortal) {
@@ -153,36 +152,37 @@ function drawAdditive(g: Ctx, r: Room, f: Frame, portal: number): void {
 }
 
 // Draws one office in room coordinates. `px` is device pixels per room pixel.
-export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
+export function drawOffice(g: Ctx, r: Room, f: Frame, px: number, state: RoomActivity): void {
   const { t, dt, now, wall } = f;
   const o = r.office;
   const a = r.act;
   const { night } = f.sky;
   const built = layers(r, f, px);
-  const portal = a.kind === 'magic' ? 1 : 0.1;
+  const portal = state.portal ? 1 : 0.1;
 
   if (f.quality === 'high') drawIslandGlow(g, night);
   drawUndersideLive(g, r.decor.rock, t, night);
   if (built) blit(g, built.back, built.px);
   else drawBack(g, r, f.sky);
   if (f.quality !== 'low') {
-    drawRuneCircle(g, t, clamp((a.kind === 'summon' ? 1 : 0) + (o.helpers.length > 0 ? 0.7 : 0), 0, 1));
+    const rune = state.summon ? 1 : r.helpers.size > 0 ? 0.7 : 0;
+    drawRuneCircle(g, t, rune);
   }
   drawWallsLive(g, t, { todos: o.todos, portal, clock: f.clock });
 
   const st = stationFor(a);
-  const asleep = a.kind === 'idle' && a.variant !== 'lounge' && a.variant !== 'rest' && a.variant !== 'celebrate';
-  const resting = !r.walking && asleep;
+  const resting = !r.walking && isAsleep(a);
   const pos = stance(r, r.tier);
   const [cx, cy] = pos.at;
   const k = r.tier;
   const cs = CHAR_SCALE * k.size * pos.size;
   const [sw, sh] = [cs, cs];
+  const hasLetter = r.letter?.recipient === sessionKey(o.leadKey) && now < r.letter.until;
   const ch: Character = {
     t: t + r.decor.phase,
     tier: k,
     seed: r.decor.phase,
-    pose: r.walking ? 'walk' : a.kind === 'thinking' && now < r.letterUntil ? 'letter' : st.pose,
+    pose: r.walking ? 'walk' : a.kind === 'thinking' && hasLetter ? 'letter' : st.pose,
     face: r.face,
     walking: r.walking,
     sit: resting ? 1 : pos.sit,
@@ -205,29 +205,11 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
     ],
   ];
   if (r.helpers.size > 0) actors.push(...helperItems(g, r, f));
-  let chairUse = r.seat === CHAIR ? r.seated : 0;
-  for (const helper of r.helpers.values()) {
-    if (helper.seat === CHAIR) chairUse = Math.max(chairUse, helper.seated);
-  }
-  drawFurniture(
-    {
-      g,
-      t,
-      act: a,
-      detail: o.activity.detail,
-      age: (now - r.actAt) / 1000,
-      failed: wall - o.errorAt < ERROR_MS,
-      asleep,
-      decor: r.decor,
-      chairUse,
-    },
-    actors,
-  );
+  drawFurniture({ ...state, g, t, wall, decor: r.decor }, actors);
   if (built) blit(g, built.front, built.px);
   else drawFront(g, r, f.sky);
 
-  // The lights dim while the character rests.
-  r.dark += ((resting ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
+  r.dark += ((state.asleep ? 1 : 0) - r.dark) * Math.min(1, dt * 1.4);
   if (r.dark > 0.01) {
     path(g, [P(-0.4, -0.4, WH + 6), P(N, -0.4, WH + 6), P(N, -0.4), P(N, N), P(-0.4, N), P(-0.4, N, WH + 6)]);
     g.fillStyle = `rgba(12,10,46,${0.6 * r.dark})`;
@@ -235,7 +217,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   }
 
   const headX = cx;
-  const headY = cy - (characterTop(o.agent, k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
+  const headY = cy - (characterTop(o.agent, k, ch.sit) + 4) * cs;
   const lift = 13 * cs;
   emitters(
     r.fx,
@@ -248,7 +230,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   stepParticles(r.fx, dt, f.quality);
   stepHelperParticles(r, f);
 
-  drawAdditive(g, r, f, portal);
+  drawAdditive(g, r, f, state, portal);
 
   drawParticles(g, r.fx);
   drawHelperMarks(g, r, f);
@@ -261,8 +243,16 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
     else if (s >= 0) drawFlyer(g, r.flyer.kind, s);
   }
   if (r.dove !== null) {
-    const s = (now - r.dove) / 1000;
+    const s = (now - r.dove.at) / 1000;
     if (s >= DOVE_END) r.dove = null;
-    else drawDove(g, s, [cx + 12 * cs * r.face, cy - 30 * cs], t);
+    else {
+      const sender = r.helpers.get(r.dove.sender) ?? r;
+      const {
+        at: [x, y],
+        size,
+      } = stance(sender, sender.tier);
+      const scale = CHAR_SCALE * sender.tier.size * size;
+      drawDove(g, s, [x + 12 * scale * sender.face, y - 30 * scale], t);
+    }
   }
 }

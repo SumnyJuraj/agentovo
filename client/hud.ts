@@ -1,7 +1,6 @@
 import type { Office } from '../shared/village.ts';
-import type { House } from './houses.ts';
+import { type House, waitingResidents } from './houses.ts';
 import { el, renderPanel } from './panel.ts';
-import type { Act } from './rooms.ts';
 
 // The sign of a small island in the idle row stays big enough to read.
 const SMALL_SIGN = 0.5;
@@ -17,7 +16,7 @@ function byId(id: string): HTMLElement {
 
 // Where one office's sign and info line go this frame. A small island has no info line.
 export type Placement = {
-  office: Office;
+  office: House;
   x: number;
   y: number;
   s: number;
@@ -41,14 +40,11 @@ type Tag = {
   lineHidden: boolean;
 };
 
-// The office in the zoomed room and what its character acts out.
-export type Focus = { office: House; act: Act };
-
 export type Connection = 'connecting' | 'open' | 'closed';
 
 export type Hud = {
   place(list: Placement[], room: { top: number; bottom: number }): void;
-  update(offices: Office[], focus: Focus | null, wall: number): void;
+  update(offices: Office[], focus: House | null, wall: number): void;
   setConnection(c: Connection): void;
 };
 
@@ -101,11 +97,12 @@ export function createHud(onDemo: () => void): Hud {
         keep.add(o.key);
         const tag = tagFor(o);
         if (tag.name.textContent !== o.name) tag.name.textContent = o.name;
-        if (o.desktop && !tag.mark) {
+        const desktop = o.desktop || o.partners.some((p) => p.desktop);
+        if (desktop && !tag.mark) {
           tag.name.insertAdjacentHTML('afterend', DESKTOP_MARK);
           tag.mark = tag.sign.querySelector('svg');
         }
-        if (!o.desktop && tag.mark) {
+        if (!desktop && tag.mark) {
           tag.mark.remove();
           tag.mark = null;
         }
@@ -154,13 +151,13 @@ export function createHud(onDemo: () => void): Hud {
     },
 
     update(offices, focus, wall) {
-      const n = offices.filter((o) => o.activity.kind === 'asking' && !o.leaving).length;
+      const n = waitingResidents(offices).length;
       waiting.hidden = n === 0;
       waiting.textContent = `${n} waiting`;
       document.title = n ? `(${n}) Agentovo` : 'Agentovo';
       empty.hidden = offices.length > 0;
       panel.classList.toggle('open', focus !== null);
-      if (focus) renderPanel(panel, focus.office, focus.act, wall);
+      if (focus) renderPanel(panel, focus, wall);
     },
 
     setConnection(c) {

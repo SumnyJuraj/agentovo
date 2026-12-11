@@ -1,35 +1,27 @@
-import { HELPER_FADE_MS, type HelperSprite, type Room } from '../rooms.ts';
+import { HELPER_FADE_MS, type HelperSprite, isAsleep, type Room } from '../rooms.ts';
 import { stationFor } from '../stations.ts';
-import { bubbleFor, drawBubble } from './bubble.ts';
+import { bubbleFor, drawBubble, drawBug, ERROR_MS } from './bubble.ts';
 import { characterTop, drawCharacter } from './character.ts';
 import { CHAR_SCALE } from './claude.ts';
 import type { Item } from './furniture.ts';
-import type { Ctx } from './iso.ts';
+import { type Ctx, P } from './iso.ts';
 import { clamp } from './math.ts';
 import type { Frame } from './office.ts';
 import { drawParticles, drawSparks, emitters, stepParticles } from './particles.ts';
 import { stance } from './stance.ts';
 
-// Bubbles of little Claudes are smaller; a partner session's main agent has full-size bubbles.
+// Helpers use smaller bubbles than session agents.
 const BUBBLE_SCALE = 0.7;
 
-// Rest belongs to the helper's own rug station.
 function rests(s: HelperSprite): boolean {
-  const st = stationFor(s.helper.activity);
-  return (
-    !s.walking &&
-    s.helper.activity.kind === 'idle' &&
-    s.helper.activity.variant !== 'lounge' &&
-    s.helper.activity.variant !== 'rest' &&
-    s.place.x === st.x &&
-    s.place.y === st.y
-  );
+  return !s.walking && !s.leaving && isAsleep(s.helper.activity);
 }
 
 // The helpers as depth-sorted draw calls, to go among the furniture.
 export function helperItems(g: Ctx, r: Room, f: Frame): Item[] {
-  return [...r.helpers.values()].map((s): Item => {
+  return [...r.helpers].map(([key, s]): Item => {
     const st = stationFor(s.helper.activity);
+    const hasLetter = r.letter?.recipient === key && f.now < r.letter.until;
     const pos = stance(s, s.tier);
     const [x, y] = pos.at;
     const size = CHAR_SCALE * s.tier.size * pos.size;
@@ -42,7 +34,7 @@ export function helperItems(g: Ctx, r: Room, f: Frame): Item[] {
         t: f.t + s.seed,
         tier: s.tier,
         seed: s.seed,
-        pose: s.walking ? 'walk' : st.pose,
+        pose: s.walking ? 'walk' : s.helper.activity.kind === 'thinking' && hasLetter ? 'letter' : st.pose,
         face: s.face,
         walking: s.walking,
         sit: resting ? 1 : pos.sit,
@@ -81,18 +73,21 @@ export function drawHelperSparks(g: Ctx, r: Room): void {
   for (const s of r.helpers.values()) drawSparks(g, s.fx);
 }
 
-// What floats above the helpers: their non-additive particles and bubbles.
 export function drawHelperMarks(g: Ctx, r: Room, f: Frame): void {
   for (const s of r.helpers.values()) {
     drawParticles(g, s.fx);
+    if (s.leaving) continue;
+    const errorAge = f.wall - s.helper.errorAt;
+    if (errorAge < ERROR_MS) drawBug(g, ...P(s.x, s.y), errorAge / 1000, f.t);
     const act = s.helper.activity;
     const bubble = bubbleFor(act, s.helper.errorAt, f.wall);
-    if (!bubble || s.leaving || (s.walking && act.kind !== 'asking')) continue;
+    if (!bubble || (s.walking && act.kind !== 'asking')) continue;
     const pos = stance(s, s.tier);
     const [x, y] = pos.at;
     const size = CHAR_SCALE * s.tier.size * pos.size;
     g.save();
-    g.translate(x, y - (characterTop(s.helper.agent, s.tier) + 4) * size);
+    const sit = rests(s) ? 1 : pos.sit;
+    g.translate(x, y - (characterTop(s.helper.agent, s.tier, sit) + 4) * size);
     const k = s.partner ? 1 : BUBBLE_SCALE;
     g.scale(k, k);
     drawBubble(g, bubble, 0, 0, f.t);

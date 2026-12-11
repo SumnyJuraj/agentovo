@@ -1,7 +1,8 @@
+import type { Office } from '../shared/village.ts';
 import type { House } from './houses.ts';
 import { parseModel } from './model.ts';
-import type { Act } from './rooms.ts';
-import { describe, duration, EFFORT_WORDS } from './words.ts';
+import { visualAct } from './rooms.ts';
+import { AGENT_NAMES, describe, duration, EFFORT_WORDS } from './words.ts';
 
 export function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -27,11 +28,20 @@ function doing(words: string, detail: string): HTMLElement {
   return line;
 }
 
-const TODO_MARK = { completed: '✓', in_progress: '›', pending: '·' } as const;
+const TODO_MARK = { completed: '✓', in_progress: '›', pending: '·' };
 
-// Everything known about one office, for the side panel of a zoomed room. `act` is what its character acts out.
-export function renderPanel(panel: HTMLElement, o: House, act: Act, wall: number): void {
+function current(o: Office, wall: number): HTMLElement {
+  const act = visualAct(o, wall);
+  return doing(describe(act), act.kind === 'idle' || act.kind === 'leave' ? '' : act.detail);
+}
+
+function history(o: Office): HTMLElement[] {
+  return o.history.filter((a) => a.since !== o.activity.since).map((a) => doing(describe(a), a.detail));
+}
+
+export function renderPanel(panel: HTMLElement, o: House, wall: number): void {
   const facts: [string, string][] = [
+    ['Agent', AGENT_NAMES[o.agent]],
     ['Model', o.model ? parseModel(o.model).label : 'unknown'],
     ['Effort', o.effort ? EFFORT_WORDS[o.effort] : 'not set'],
     ['Runs in', o.desktop ? 'the desktop app' : 'a terminal'],
@@ -45,7 +55,7 @@ export function renderPanel(panel: HTMLElement, o: House, act: Act, wall: number
     el('h2', '', o.name),
     el('div', 'folder', o.cwd),
     table,
-    section('Now', doing(describe(act), act.kind === 'idle' ? '' : o.activity.detail)),
+    section('Now', current(o, wall)),
   ];
 
   if (o.todos.length) {
@@ -55,16 +65,21 @@ export function renderPanel(panel: HTMLElement, o: House, act: Act, wall: number
     parts.push(section(`Todos ${done} of ${o.todos.length}`, list));
   }
 
-  const past = o.history.filter((a) => a.since !== o.activity.since);
-  if (past.length) parts.push(section('Before that', ...past.map((a) => doing(describe(a), a.detail))));
+  const past = history(o);
+  if (past.length) parts.push(section('Before that', ...past));
 
-  if (o.partners.length) {
-    const rows = o.partners.map((p) => {
-      const row = doing(describe(p.activity), p.activity.kind === 'idle' ? '' : p.activity.detail);
-      row.prepend(el('b', '', `${p.name} `));
-      return row;
-    });
-    parts.push(section('Other sessions here', ...rows));
+  for (const p of o.partners) {
+    const model = parseModel(p.model).label || 'unknown model';
+    const effort = p.effort ? `${EFFORT_WORDS[p.effort]} effort` : 'effort not set';
+    const rows = history(p);
+    parts.push(
+      section(
+        p.name,
+        el('div', 'folder', `${AGENT_NAMES[p.agent]} · ${model} · ${effort}`),
+        current(p, wall),
+        ...(rows.length ? [el('strong', '', 'Before that'), ...rows] : []),
+      ),
+    );
   }
 
   if (o.helpers.length) {
@@ -73,7 +88,7 @@ export function renderPanel(panel: HTMLElement, o: House, act: Act, wall: number
       row.prepend(el('b', '', `${h.type || 'helper'} `));
       return row;
     });
-    parts.push(section('Little Claudes', ...rows));
+    parts.push(section('Helpers', ...rows));
   }
 
   panel.replaceChildren(...parts);

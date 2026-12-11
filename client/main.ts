@@ -1,12 +1,12 @@
 import type { Office, Village } from '../shared/village.ts';
 import { aim, createCamera, OVERVIEW, progress, type View, viewAt } from './camera.ts';
 import { createDemo, tickDemo } from './demo.ts';
-import { groupHouses, type House } from './houses.ts';
-import { type Connection, createHud, type Focus, type Placement } from './hud.ts';
+import { groupHouses, type House, waitingResidents } from './houses.ts';
+import { type Connection, createHud, type Placement } from './hud.ts';
 import { grid, HEADER, ROOM, row, type Spot, villageBox } from './layout.ts';
 import { arrange, loadOrder, moveTo, saveOrder } from './order.ts';
 import { QUALITY } from './quality.ts';
-import { isResting, type Room, roomAlpha, syncRooms, updateRoom } from './rooms.ts';
+import { isResting, type Room, roomActivity, roomAlpha, syncRooms, updateRoom } from './rooms.ts';
 import { light } from './scene/color.ts';
 import { setEssentialGlowsOnly } from './scene/glow.ts';
 import { WH } from './scene/iso.ts';
@@ -91,8 +91,7 @@ function startDemo(): void {
 
 function refreshHud(): void {
   const r = cam.key ? rooms.get(cam.key) : undefined;
-  const focus: Focus | null = r ? { office: r.office, act: r.act } : null;
-  hud.update(offices(), focus, Date.now());
+  hud.update(offices(), r?.office ?? null, Date.now());
 }
 
 // Glides the camera into the room of `key`, or out to the village for null.
@@ -112,14 +111,14 @@ const canNotify = 'Notification' in window;
 // A notification when an agent starts to wait while the tab is hidden; one per waiting spell.
 const notified = new Map<string, number>();
 function notify(list: Office[]): void {
-  for (const o of list) {
-    if (o.activity.kind !== 'asking' || o.leaving) continue;
-    if (notified.get(o.key) === o.activity.since) continue;
-    notified.set(o.key, o.activity.since);
+  const waiting = waitingResidents(list);
+  for (const { key, name, since } of waiting) {
+    if (notified.get(key) === since) continue;
+    notified.set(key, since);
     if (canNotify && document.hidden && Notification.permission === 'granted')
-      new Notification(`${o.name} needs you`, { tag: o.key });
+      new Notification(`${name} needs you`, { tag: key });
   }
-  for (const key of notified.keys()) if (!list.some((o) => o.key === key)) notified.delete(key);
+  for (const key of notified.keys()) if (!waiting.some((o) => o.key === key)) notified.delete(key);
 }
 addEventListener(
   'click',
@@ -443,17 +442,19 @@ function frame(now: number): void {
     g.globalAlpha = alpha;
     g.translate(x, y + rise * s);
     g.scale(s, s);
-    drawOffice(g, r, f, s * dpr);
+    const state = roomActivity(r);
+    drawOffice(g, r, f, s * dpr, state);
     g.restore();
     const small = rowSet.has(r.key);
-    const quiet = r.act.kind === 'idle' || r.act.kind === 'leave';
+    const { status } = state;
+    const quiet = status.kind === 'idle' || status.kind === 'leave';
     placements.push({
       office: r.office,
       x,
       y,
       s,
       alpha: alpha * clamp(1 - 2 * view.zoomed, 0, 1),
-      line: small ? null : { words: describe(r.act), detail: quiet ? '' : r.office.activity.detail },
+      line: small ? null : { words: describe(status), detail: quiet ? '' : status.detail },
     });
   }
   hud.place(placements, { top: SIGN_TOP, bottom: LINE_TOP });

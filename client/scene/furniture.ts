@@ -1,5 +1,7 @@
 import type { Activity } from '../../shared/village.ts';
+import type { RoomActivity } from '../rooms.ts';
 import { CHAIR } from '../stations.ts';
+import { ERROR_MS } from './bubble.ts';
 import { T } from './color.ts';
 import type { Decor } from './decor.ts';
 import { box, type Ctx, MONO, P, planeX, planeY, ptext } from './iso.ts';
@@ -8,28 +10,21 @@ import { lerp, TAU } from './math.ts';
 // A drawing step with its depth (x + y of its front corner); the scene sorts these together with the character.
 export type Item = [number, () => void];
 
-// `age` is seconds since the activity began; `asleep` dims the computer screen during rest.
-export type Scene = {
+type Scene = Pick<RoomActivity, 'monitor' | 'asleep' | 'coffee' | 'bookshelf' | 'alert' | 'install' | 'chairUse'> & {
   g: Ctx;
   t: number;
-  act: Pick<Activity, 'kind' | 'variant'>;
-  detail: string;
-  age: number;
-  failed: boolean;
-  asleep: boolean;
+  wall: number;
   decor: Decor;
-  chairUse: number;
 };
 
-function bookshelf({ g, t, act, decor }: Scene): void {
+function bookshelf({ g, t, bookshelf, decor }: Scene): void {
   const y = 0.5;
   const width = 2.4;
   const depth = 0.85;
   const wood = '#9c6b45';
   box(g, 0, y, 0, 0.12, width, 99, '#805636');
   box(g, 0, y, 0, depth, 0.1, 99, wood);
-  const holds = (act.kind === 'reading' && act.variant !== 'image') || act.kind === 'searching';
-  const taken = holds ? Math.floor(t * 0.7) % decor.books.length : -1;
+  const taken = bookshelf ? Math.floor(t * 0.7) % decor.books.length : -1;
   const step = 24;
   const thickness = 3;
   const spine = 0.73;
@@ -63,8 +58,8 @@ function pottedPlant({ g, t }: Scene): void {
   }
 }
 
-function desk(scene: Scene): void {
-  const { g, t, act, asleep, decor } = scene;
+function desk({ g, t, wall, monitor, asleep, decor, coffee }: Scene): void {
+  const act = monitor?.activity;
   for (const [x, y] of [
     [0.1, 4.1],
     [1.2, 4.1],
@@ -88,16 +83,16 @@ function desk(scene: Scene): void {
   if (asleep) {
     g.fillStyle = '#05070d';
     g.fillRect(2, 49, 28, 31);
-  } else if (act.kind === 'terminal') {
+  } else if (monitor && act?.kind === 'terminal') {
     g.translate(2, 49);
     g.scale(1.1, 1.1);
     g.translate(-2, -42);
-    terminalScreen(scene);
-  } else if (act.kind === 'coding' && act.variant === 'docs') {
+    terminalScreen(g, t, act, Math.max(0, wall - act.since) / 1000, wall - monitor.errorAt < ERROR_MS);
+  } else if (act?.kind === 'reading' || (act?.kind === 'coding' && act.variant === 'docs')) {
     const off = (t * 6) % 4.5;
     g.fillStyle = 'rgba(230,230,240,.85)';
     for (let i = 0; i < 9; i++) g.fillRect(4, 77 - i * 4.5 + off - 4.5, i % 4 === 3 ? 10 : 22 - ((i * 7) % 6), 1.4);
-  } else if (act.kind === 'coding') {
+  } else if (act?.kind === 'coding') {
     const off = (t * 14) % 4.5;
     for (let i = 0; i < 9; i++) {
       const line = decor.codeLines[(i + Math.floor((t * 14) / 4.5)) % decor.codeLines.length];
@@ -116,7 +111,7 @@ function desk(scene: Scene): void {
   g.restore();
   box(g, 1.08, 4.6, 39, 0.36, 1.6, 2, '#efe8f6');
   box(g, 0.6, 6.15, 39, 0.22, 0.22, 7, '#f48fb1');
-  if (act.kind === 'coding') {
+  if (coffee) {
     const [mx, my] = P(0.65, 6.25, 48);
     g.strokeStyle = 'rgba(255,255,255,.5)';
     g.lineWidth = 0.8;
@@ -154,7 +149,7 @@ const PUSH_LOG = ['* main', '|  ↑ origin', '|  push ok ✓'];
 const LOADING: Record<string, string> = { install: 'fetching…', build: 'compiling…', deploy: 'uploading…' };
 
 // A terminal on the computer screen (u 2-22, v 42-70, v up): the command and a sketch of its output.
-function terminalScreen({ g, t, act, detail, age, failed }: Scene): void {
+function terminalScreen(g: Ctx, t: number, act: Activity, age: number, failed: boolean): void {
   g.fillStyle = '#0a140f';
   g.fillRect(2, 42, 20.5, 28);
   g.save();
@@ -163,7 +158,7 @@ function terminalScreen({ g, t, act, detail, age, failed }: Scene): void {
   g.clip();
   const font = `500 3.3px ${MONO}`;
   const line = (i: number, text: string, color = DIM) => ptext(g, text, 3.2, 61 - i * 4.3, font, color);
-  ptext(g, `$ ${detail.slice(0, 13)}`, 3.2, 66, font, GREEN);
+  ptext(g, `$ ${act.detail.slice(0, 13)}`, 3.2, 66, font, GREEN);
   const shown = (rate: number, count: number) => Math.min(count, Math.floor(age * rate));
   switch (act.variant) {
     case 'test':
@@ -401,10 +396,9 @@ function easel({ g }: Scene): void {
   g.restore();
 }
 
-// The cat sleeps on the floor and wakes up when the agent waits for the person.
-function cat({ g, t, act }: Scene): void {
+// The cat wakes when a resident asks for input.
+function cat({ g, t, alert }: Scene): void {
   const [cx, cy] = P(3.9, 7.4);
-  const alert = act.kind === 'asking';
   g.fillStyle = 'rgba(50,25,60,.18)';
   g.beginPath();
   g.ellipse(cx, cy, 11, 4, 0, 0, TAU);
@@ -463,7 +457,7 @@ const PIECES: Piece[] = [
   [7.3, pottedPlant],
   [9.1, aquarium],
   [11.3, cat],
-  [11.6, crates, (s) => s.act.kind === 'terminal' && s.act.variant === 'install'],
+  [11.6, crates, (s) => s.install],
   [13.2, easel],
 ];
 PIECES.sort((a, b) => a[0] - b[0]);

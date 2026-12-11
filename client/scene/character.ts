@@ -16,8 +16,9 @@ export function companionTier(agent: Agent, type: string, size: number): Tier {
   return agent === 'claude' ? helperTier(type, size) : { ...tiers[agent], size };
 }
 
-export function characterTop(agent: Agent, tier: Tier): number {
-  return agent === 'claude' ? charTop(tier) : shapes[agent].top;
+export function characterTop(agent: Agent, tier: Tier, sit: number): number {
+  const top = agent === 'claude' ? charTop(tier) : shapes[agent].top;
+  return top + (tier.lvl >= 4 ? 7 * (1 - sit) : 0);
 }
 
 export function drawCharacter(g: Ctx, agent: Agent, character: Character): void {

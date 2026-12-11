@@ -1,4 +1,6 @@
-import type { Activity, Effort } from '../shared/village.ts';
+import type { Activity, Agent, Effort } from '../shared/village.ts';
+
+export const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude', codex: 'Codex', agy: 'Antigravity' };
 
 // Plain words for what an agent does, for the line under its island and the zoom panel.
 const WORDS: Record<string, string> = {
@@ -33,7 +35,7 @@ const WORDS: Record<string, string> = {
   'planning/read': 'reading the task list',
   magic: 'using a skill or tool',
   mail: 'messaging another agent',
-  summon: 'sending out a little Claude',
+  summon: 'calling a helper',
   asking: 'asking you a question',
   'asking/plan': 'wants the plan approved',
   'asking/permission': 'asking for your permission',
