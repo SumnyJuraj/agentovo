@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { type TranscriptLine, transcriptEvents } from '../server/transcript.ts';
 import {
   applyEvent,
   applyRegistry,
+  applyTranscript,
   createVillage,
   endProcess,
   type SessionInfo,
@@ -180,4 +182,49 @@ test('a session started inside another works in its office as a helper, and gets
   endProcess(state, 10, 300);
   const houses = snapshot(state).offices.map((office) => `${office.name} ${office.helpers.length}`);
   assert.deepEqual(houses, ['Orchestra 0', 'Worker 2']);
+});
+
+test('hooks and the transcript count a tool once; without hooks the registry shows the tool that waits', () => {
+  const at = (seconds: number) => new Date(seconds * 1000).toISOString();
+  const lines: TranscriptLine[] = [
+    { type: 'user', timestamp: at(1), message: { content: [{ type: 'text', text: 'Run the tests' }] } },
+    {
+      type: 'assistant',
+      timestamp: at(2),
+      message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }] },
+    },
+  ];
+  const result: TranscriptLine = {
+    type: 'user',
+    timestamp: at(3),
+    message: { content: [{ type: 'tool_result', tool_use_id: 't1' }] },
+  };
+  const registry = (state: VillageState, status: SessionInfo['status']) =>
+    applyRegistry(
+      state,
+      new Map([['s1', { pid: 9, parentPid: undefined, name: '', desktop: false, status, cwd, startedAt: 0 }]]),
+      3000,
+    );
+
+  const hooked = createVillage(ownFolder);
+  registry(hooked, 'busy');
+  send(hooked, 2000, { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_use_id: 't1', tool_input: {} });
+  applyTranscript(hooked, 's1', transcriptEvents(lines, 's1'), 3000);
+  send(hooked, 2500, { hook_event_name: 'PostToolUse', tool_use_id: 't1' });
+  applyTranscript(hooked, 's1', transcriptEvents([result], 's1'), 3000);
+  assert.equal(only(hooked).tools, 1);
+  assert.deepEqual(
+    only(hooked).history.map(({ kind }) => kind),
+    ['terminal'],
+  );
+
+  const bare = createVillage(ownFolder);
+  registry(bare, 'busy');
+  applyTranscript(bare, 's1', transcriptEvents(lines, 's1'), 3000);
+  assert.equal(look(bare), 'terminal/test');
+  registry(bare, 'waiting');
+  assert.equal(look(bare), 'asking/permission');
+  registry(bare, 'busy');
+  assert.equal(look(bare), 'terminal/test');
+  assert.equal(only(bare).tools, 1);
 });

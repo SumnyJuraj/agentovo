@@ -14,7 +14,7 @@ const todoSchema = z.object({
     .catch(''),
   status: z.enum(['pending', 'in_progress', 'completed']).catch('pending'),
 });
-const toolInputSchema = z.object({
+export const toolInputSchema = z.object({
   file_path: label,
   filePath: label,
   notebook_path: label,
