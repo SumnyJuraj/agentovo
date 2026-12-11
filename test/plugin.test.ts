@@ -27,12 +27,11 @@ const SPEC_EVENTS = [
 
 const CURL_HOOK = {
   type: 'command',
-  command: 'curl',
-  args: ['-s', '-m', '2', '--data-binary', '@-', '-H', 'Content-Type: application/json', 'http://127.0.0.1:47321/hook'],
+  command: `curl -s -m 2 --data-binary '@-' -H "Content-Type: application/json" http://127.0.0.1:47321/hook; exit 0`,
   async: true,
 };
 
-test('hooks.json posts every spec event through the async exec-form curl hook', async () => {
+test('hooks.json posts every spec event through the async curl hook', async () => {
   const file = path.join(import.meta.dirname, '../plugin/hooks/hooks.json');
   const groups = z.array(z.object({ matcher: z.string().optional(), hooks: z.array(z.unknown()) }));
   const { hooks } = z.object({ hooks: z.record(z.string(), groups) }).parse(JSON.parse(await readFile(file, 'utf8')));

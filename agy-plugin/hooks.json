@@ -10,7 +10,7 @@
     "PreInvocation": [
       {
         "type": "command",
-        "command": "curl -fs --max-time 1 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=agy\" || exit 0 || exit 0",
+        "command": "curl -fs --max-time 1 --data-binary @- -H \"Content-Type: application/json\" \"http://127.0.0.1:47321/hook?agent=agy\" || exit 0",
         "timeout": 3
       }
     ],

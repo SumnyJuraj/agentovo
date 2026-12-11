@@ -5,17 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -26,17 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -47,17 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -69,17 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -91,17 +51,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -113,17 +63,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -135,17 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -156,17 +86,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -177,17 +97,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -198,17 +108,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -219,17 +119,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -240,17 +130,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -261,17 +141,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -282,17 +152,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -303,17 +163,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
@@ -324,17 +174,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "curl",
-            "args": [
-              "-s",
-              "-m",
-              "2",
-              "--data-binary",
-              "@-",
-              "-H",
-              "Content-Type: application/json",
-              "http://127.0.0.1:47321/hook"
-            ],
+            "command": "curl -s -m 2 --data-binary '@-' -H \"Content-Type: application/json\" http://127.0.0.1:47321/hook; exit 0",
             "async": true
           }
         ]
