@@ -109,11 +109,10 @@ export function drawCloudWord(g: CanvasRenderingContext2D, t: number, w: number,
     g.fillStyle = rgba(color, 0.8 - sky.night * 0.4);
     g.beginPath();
     for (const q of puffs) {
-      const s = still ? 0 : scatterAt(u - (q.x + aspect / 2) * 0.012);
-      const wob = still ? 0 : 0.012;
-      const x = cx + (q.x + s * q.wind + Math.sin(t * 0.3 + q.p) * wob) * unit;
+      const s = scatterAt(u - (q.x + aspect / 2) * 0.012);
+      const x = cx + (q.x + s * q.wind + Math.sin(t * 0.3 + q.p) * 0.012) * unit;
       const r = q.r * (1 - 0.35 * s) * unit;
-      const y = cy + (q.y + s * q.lift + Math.cos(t * 0.23 + q.p) * wob) * unit + r * drop;
+      const y = cy + (q.y + s * q.lift + Math.cos(t * 0.23 + q.p) * 0.012) * unit + r * drop;
       g.moveTo(x + r, y);
       g.arc(x, y, r, 0, TAU);
     }

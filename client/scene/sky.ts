@@ -1,3 +1,4 @@
+import type { Quality } from '../quality.ts';
 import { drawCloudWord } from './cloud-word.ts';
 import { mix, rgba } from './color.ts';
 import { glow, withLighter } from './glow.ts';
@@ -59,6 +60,7 @@ const FAR_CLOUDS = layer(8, 0.04, 0.3, 0.45, 0.004, 0.35);
 const MID_CLOUDS = layer(7, 0.08, 0.4, 1, 0.008, 0.55);
 const NEAR_CLOUDS = layer(4, 0.5, 0.25, 1.9, 0.02, 0.3);
 const FLIES = Array.from({ length: 46 }, () => ({ x: bg(), y: 0.35 + bg() * 0.65, p: bg() * TAU, q: bg() * TAU }));
+const HALF_FLIES = FLIES.slice(0, FLIES.length / 2);
 const PUFFS: [number, number, number][] = [
   [0, 0, 34],
   [32, -12, 28],
@@ -84,8 +86,16 @@ function skyGradient(g: CanvasRenderingContext2D, h: number, [c0, c1, c2]: SkyCo
   return grad;
 }
 
-export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: number, sky: Sky): void {
+export function drawSky(
+  g: CanvasRenderingContext2D,
+  t: number,
+  w: number,
+  h: number,
+  sky: Sky,
+  quality: Quality,
+): void {
   const { hour, night } = sky;
+  const still = calm.matches || quality === 'low';
   g.fillStyle = skyGradient(g, h, sky.colors);
   g.fillRect(0, 0, w, h);
 
@@ -110,10 +120,10 @@ export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: nu
     g.fill();
   }
 
-  drawCloudWord(g, t, w, h, sky, calm.matches);
+  drawCloudWord(g, t, w, h, sky, still);
   drawClouds(g, FAR_CLOUDS, t, w, h, night);
 
-  if (!calm.matches) drawSkyEvent(g, t, w, h, sky);
+  if (!still) drawSkyEvent(g, t, w, h, sky);
   drawClouds(g, MID_CLOUDS, t, w, h, night);
   drawClouds(g, NEAR_CLOUDS, t, w, h, night);
 
@@ -134,8 +144,9 @@ export function drawSky(g: CanvasRenderingContext2D, t: number, w: number, h: nu
   }
 
   // Fireflies, brighter at night.
+  if (quality === 'low') return;
   withLighter(g, () => {
-    for (const f of FLIES) {
+    for (const f of quality === 'medium' ? HALF_FLIES : FLIES) {
       const x = (f.x + Math.sin(t * 0.13 + f.p) * 0.03) * w;
       const y = (f.y + Math.cos(t * 0.17 + f.q) * 0.03) * h;
       const a = (0.12 + 0.6 * night) * (0.5 + 0.5 * Math.sin(t * 2.4 + f.p * 3));

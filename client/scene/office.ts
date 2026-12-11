@@ -1,3 +1,4 @@
+import type { Quality } from '../quality.ts';
 import type { Layers, Room } from '../rooms.ts';
 import { stationFor } from '../stations.ts';
 import { bubbleFor, drawBubble, drawBug, ERROR_MS } from './bubble.ts';
@@ -6,7 +7,7 @@ import { light } from './color.ts';
 import { DOVE_END, drawDove } from './dove.ts';
 import { drawFlyer, FLYER_END } from './flyer.ts';
 import { drawFurniture, type Item } from './furniture.ts';
-import { glow, withLighter } from './glow.ts';
+import { glow, setEssentialGlowsOnly, withLighter } from './glow.ts';
 import { drawHelperMarks, drawHelperSparks, helperItems, stepHelperParticles } from './helpers.ts';
 import { drawIsland, drawIslandEdge, drawIslandGlow, LANTERNS } from './island.ts';
 import { type Ctx, N, P, path, WH } from './iso.ts';
@@ -20,6 +21,7 @@ import { drawUndersideLive } from './underside.ts';
 // One frame's clock. `t` and `dt` in seconds, `now` in client ms, `wall` is Date.now() for wire times.
 // `cacheSky` is the sky rounded to the step at which cached layers are redrawn; `cacheKey` names that step.
 export type Frame = {
+  quality: Quality;
   t: number;
   dt: number;
   now: number;
@@ -51,10 +53,11 @@ const cacheScale = (px: number): number => 2 ** (Math.ceil(Math.log2(px) * 4) / 
 // A zoomed room is drawn live: its cached layers would take tens of megabytes.
 const CACHE_MAX_PX = 4;
 
-function layer(px: number, draw: (g: OffscreenCanvasRenderingContext2D) => void): OffscreenCanvas {
+function layer(px: number, quality: Quality, draw: (g: OffscreenCanvasRenderingContext2D) => void): OffscreenCanvas {
   const c = new OffscreenCanvas(Math.ceil(AREA.w * px), Math.ceil(AREA.h * px));
   const g = c.getContext('2d');
   if (!g) throw new Error('2d context unavailable');
+  setEssentialGlowsOnly(g, quality === 'low');
   g.setTransform(px, 0, 0, px, -AREA.x * px, -AREA.y * px);
   draw(g);
   return c;
@@ -93,8 +96,8 @@ function layers(r: Room, f: Frame, px: number): Layers | null {
   const live = light.night;
   light.night = sky.night;
   const built: Layers = {
-    back: layer(scale, (g) => drawBack(g, r, sky)),
-    front: layer(scale, (g) => drawFront(g, r, sky)),
+    back: layer(scale, f.quality, (g) => drawBack(g, r, sky)),
+    front: layer(scale, f.quality, (g) => drawFront(g, r, sky)),
     px: scale,
   };
   light.night = live;
@@ -112,16 +115,27 @@ function blit(g: Ctx, c: OffscreenCanvas, px: number): void {
 function drawAdditive(g: Ctx, r: Room, f: Frame, portal: number): void {
   const a = r.act;
   const { night } = f.sky;
+  const activeMonitor = a.kind === 'coding' || a.kind === 'terminal';
+  const activePortal = a.kind === 'magic';
+  const essentialOnly = f.quality === 'low';
+  if (essentialOnly && !activeMonitor && !activePortal) return;
   const lit = 1 - 0.9 * r.dark;
   withLighter(g, () => {
+    if (!essentialOnly || activeMonitor) {
+      const [mx, my] = P(0.4, 5.3, 64);
+      const screen = a.kind === 'terminal' ? '#5dff9a' : '#7fc8ff';
+      glow(g, mx, my, 40, screen, (activeMonitor ? 0.45 : 0.12) * lit, activeMonitor);
+    }
+    if (!essentialOnly || activePortal) {
+      const [qx, qy] = P(9.1, 0, 40);
+      glow(g, qx, qy, 50, '#b48cff', 0.15 + portal * 0.4, activePortal);
+    }
+    if (essentialOnly) return;
     const lamp = (0.18 + 0.5 * night) * lit;
     const [lx, ly] = P(8.7, 5.35, 30);
     glow(g, lx, ly, 70, '#ffc874', lamp * (a.kind === 'idle' && a.variant === 'lounge' ? 1 : 0.6));
     const [sx, sy] = P(0, 1.6, 86);
     glow(g, sx, sy, 45, '#ffd890', lamp * 0.7);
-    const [mx, my] = P(0.4, 5.3, 64);
-    const screen = a.kind === 'terminal' ? '#5dff9a' : '#7fc8ff';
-    glow(g, mx, my, 40, screen, (a.kind === 'coding' || a.kind === 'terminal' ? 0.45 : 0.12) * lit);
     const [fx, fy] = P(0.72, 8.45, 38);
     glow(g, fx, fy, 30, '#7fd8ff', (0.06 + 0.2 * night) * lit);
     if (r.dark > 0.01) {
@@ -130,8 +144,6 @@ function drawAdditive(g: Ctx, r: Room, f: Frame, portal: number): void {
       const [bx, by] = P(8.6, 8.4, 24);
       glow(g, bx, by, 40, '#8fa0ff', 0.14 * r.dark);
     }
-    const [qx, qy] = P(9.1, 0, 40);
-    glow(g, qx, qy, 50, '#b48cff', 0.15 + portal * 0.4);
     for (const [x, y] of LANTERNS) {
       const [gx, gy] = P(x, y, 29);
       glow(g, gx, gy, 22, '#ffd36b', 0.1 + 0.3 * night);
@@ -150,11 +162,13 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   const built = layers(r, f, px);
   const portal = a.kind === 'magic' ? 1 : 0.1;
 
-  drawIslandGlow(g, night);
+  if (f.quality === 'high') drawIslandGlow(g, night);
   drawUndersideLive(g, r.decor.rock, t, night);
   if (built) blit(g, built.back, built.px);
   else drawBack(g, r, f.sky);
-  drawRuneCircle(g, t, clamp((a.kind === 'summon' ? 1 : 0) + (o.helpers.length > 0 ? 0.7 : 0), 0, 1));
+  if (f.quality !== 'low') {
+    drawRuneCircle(g, t, clamp((a.kind === 'summon' ? 1 : 0) + (o.helpers.length > 0 ? 0.7 : 0), 0, 1));
+  }
   drawWallsLive(g, t, f.sky, { todos: o.todos, portal, clock: f.clock });
 
   const st = stationFor(a);
@@ -219,8 +233,15 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   const headX = cx;
   const headY = cy - (charTop(k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
   const lift = 13 * cs;
-  emitters(r.fx, { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl }, dt, headX, cy - lift);
-  stepParticles(r.fx, dt);
+  emitters(
+    r.fx,
+    { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl },
+    dt,
+    headX,
+    cy - lift,
+    f.quality,
+  );
+  stepParticles(r.fx, dt, f.quality);
   stepHelperParticles(r, f);
 
   drawAdditive(g, r, f, portal);

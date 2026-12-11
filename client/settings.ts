@@ -1,6 +1,9 @@
 import { el } from './panel.ts';
+import type { Quality } from './quality.ts';
 
-// One setting: a few choices, kept in localStorage as `agentovo.<id>`; the first choice is the default.
+export type { Quality } from './quality.ts';
+
+// Stores each setting in localStorage as `agentovo.<id>`.
 export type Choice<T extends string> = {
   id: string;
   label: string;
@@ -12,14 +15,14 @@ export type Choice<T extends string> = {
 
 type Options<T extends string> = readonly [readonly [T, string], ...(readonly [T, string])[]];
 
-function choice<T extends string>(id: string, label: string, choices: Options<T>): Choice<T> {
+function choice<T extends string>(id: string, label: string, choices: Options<T>, fallback = choices[0][0]): Choice<T> {
   const stored = localStorage.getItem(`agentovo.${id}`);
   const listeners: (() => void)[] = [];
   const c: Choice<T> = {
     id,
     label,
     choices,
-    value: choices.find(([v]) => v === stored)?.[0] ?? choices[0][0],
+    value: choices.find(([v]) => v === stored)?.[0] ?? fallback,
     set(value) {
       if (c.value === value) return;
       c.value = value;
@@ -49,9 +52,21 @@ export const sound = choice('sound', 'Sound', [
   ['on', 'On'],
 ]);
 
+export const quality = choice<Quality>(
+  'quality',
+  'Quality',
+  [
+    ['low', 'Low'],
+    ['medium', 'Medium'],
+    ['high', 'High'],
+  ],
+  'high',
+);
+
 const SETTINGS: readonly { setting: Choice<string>; inline: boolean }[] = [
   { setting: grouping, inline: false },
   { setting: idleHouses, inline: false },
+  { setting: quality, inline: false },
   { setting: sound, inline: true },
 ];
 

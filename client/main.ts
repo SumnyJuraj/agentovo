@@ -5,13 +5,15 @@ import { groupHouses, type House } from './houses.ts';
 import { type Connection, createHud, type Focus, type Placement } from './hud.ts';
 import { grid, HEADER, ROOM, row, type Spot, villageBox } from './layout.ts';
 import { arrange, loadOrder, moveTo, saveOrder } from './order.ts';
+import { QUALITY } from './quality.ts';
 import { isResting, type Room, roomAlpha, syncRooms, updateRoom } from './rooms.ts';
 import { light } from './scene/color.ts';
+import { setEssentialGlowsOnly } from './scene/glow.ts';
 import { WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
 import { AREA, drawOffice, type Frame } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
-import { createSettings, grouping, idleHouses, sound } from './settings.ts';
+import { createSettings, grouping, idleHouses, quality, sound } from './settings.ts';
 import { createSound } from './sound.ts';
 import { describe } from './words.ts';
 
@@ -37,8 +39,9 @@ let width = 0;
 let height = 0;
 let dpr = 1;
 let panelWidth = 0;
+let renderAt: number | undefined;
 function resize(): void {
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  dpr = Math.min(window.devicePixelRatio || 1, QUALITY[quality.value].maxDpr);
   width = innerWidth;
   height = innerHeight;
   canvas.width = width * dpr;
@@ -47,6 +50,8 @@ function resize(): void {
   canvas.style.height = `${height}px`;
   panelWidth = panel.offsetWidth;
   layoutDirty = true;
+  renderAt = undefined;
+  setEssentialGlowsOnly(g, quality.value === 'low');
 }
 addEventListener('resize', resize);
 resize();
@@ -72,6 +77,10 @@ grouping.onChange(() => {
 });
 idleHouses.onChange(() => {
   layoutDirty = true;
+});
+quality.onChange(() => {
+  for (const room of rooms.values()) room.layers.clear();
+  resize();
 });
 
 function startDemo(): void {
@@ -324,16 +333,19 @@ const LINE_TOP = 372;
 const CACHE_STEPS_PER_HOUR = 4;
 // Brightness of the other islands while a room is zoomed.
 const DIM = 0.35;
+const FRAME_TOLERANCE_MS = 0.1;
 
 let last = performance.now();
 let hudAt = 0;
-let hiddenAt = document.hidden;
+let frameRequest: number;
 
 document.addEventListener('visibilitychange', () => {
-  hiddenAt = document.hidden;
-  if (!hiddenAt) {
+  if (document.hidden) {
+    cancelAnimationFrame(frameRequest);
+  } else {
     last = performance.now();
-    requestAnimationFrame(frame);
+    renderAt = undefined;
+    frameRequest = requestAnimationFrame(frame);
   }
 });
 
@@ -344,7 +356,15 @@ function hasFadingRooms(): boolean {
 
 function frame(now: number): void {
   if (document.hidden) return;
-  requestAnimationFrame(frame);
+  frameRequest = requestAnimationFrame(frame);
+  const level = quality.value;
+  const { frameInterval } = QUALITY[level];
+  if (frameInterval > 0) {
+    renderAt ??= now;
+    const elapsed = now + FRAME_TOLERANCE_MS - renderAt;
+    if (elapsed < 0) return;
+    renderAt += (Math.floor(elapsed / frameInterval) + 1) * frameInterval;
+  }
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   frameNow = now;
@@ -368,16 +388,16 @@ function frame(now: number): void {
   if (housesDirty) {
     houses = groupHouses(offices(), grouping.value === 'project');
     housesDirty = false;
-    syncRooms(rooms, houses, now);
+    syncRooms(rooms, houses, now, level);
     layoutDirty = true;
   } else if (hasFadingRooms()) {
     const prevSize = rooms.size;
-    syncRooms(rooms, houses, now);
+    syncRooms(rooms, houses, now, level);
     if (rooms.size !== prevSize) layoutDirty = true;
   }
   for (const r of rooms.values()) {
     const resting = isResting(r);
-    updateRoom(r, dt, now, wall);
+    updateRoom(r, dt, now, wall, level);
     if (isResting(r) !== resting) layoutDirty = true;
   }
   const zoomed = cam.key ? rooms.get(cam.key) : undefined;
@@ -389,6 +409,7 @@ function frame(now: number): void {
   const e = progress(cam, now);
   const gliding = (cam.key !== null || cam.fromKey !== null) && e < 1;
   const f: Frame = {
+    quality: level,
     t,
     dt,
     now,
@@ -401,7 +422,7 @@ function frame(now: number): void {
   };
 
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawSky(g, t, width, height, sky);
+  drawSky(g, t, width, height, sky, level);
 
   const placements: Placement[] = [];
   for (const r of drawOrder()) {
@@ -444,4 +465,4 @@ function frame(now: number): void {
 if (new URLSearchParams(location.search).has('demo')) startDemo();
 connect();
 refreshHud();
-requestAnimationFrame(frame);
+frameRequest = requestAnimationFrame(frame);

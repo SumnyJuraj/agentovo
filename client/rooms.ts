@@ -2,6 +2,7 @@ import type { Activity, Helper, Office } from '../shared/village.ts';
 import type { House } from './houses.ts';
 import type { Spot } from './layout.ts';
 import { parseModel } from './model.ts';
+import { QUALITY, type Quality } from './quality.ts';
 import { helperTier, type Tier, tierOf } from './scene/claude.ts';
 import { type Decor, makeDecor } from './scene/decor.ts';
 import { DOVE_OUT } from './scene/dove.ts';
@@ -95,7 +96,7 @@ function visualAct(o: Office, wall: number): Act {
   return o.activity;
 }
 
-function createRoom(o: House, now: number): Room {
+function createRoom(o: House, now: number, quality: Quality): Room {
   const decor = makeDecor(o.key);
   const start = stationFor({ kind: 'arrive', variant: '' });
   const r: Room = {
@@ -126,7 +127,8 @@ function createRoom(o: House, now: number): Room {
     helpers: new Map(),
   };
   const [sx, sy] = P(r.x, r.y);
-  for (let k = 0; k < 18; k++) {
+  const sparks = 18 * QUALITY[quality].sparkRate;
+  for (let k = 0; k < sparks; k++) {
     const vx = (Math.random() - 0.5) * 40;
     emit(r.fx, {
       type: 'spark',
@@ -143,9 +145,10 @@ function createRoom(o: House, now: number): Room {
 }
 
 // The puff of sparks in which a helper appears and vanishes.
-function poof(fx: Fx, x: number, y: number): void {
+function poof(fx: Fx, x: number, y: number, quality: Quality): void {
   const [px, py] = P(x, y, 10);
-  for (let k = 0; k < 12; k++) {
+  const sparks = 12 * QUALITY[quality].sparkRate;
+  for (let k = 0; k < sparks; k++) {
     emit(fx, {
       type: 'spark',
       x: px + (Math.random() - 0.5) * 16,
@@ -160,13 +163,13 @@ function poof(fx: Fx, x: number, y: number): void {
 }
 
 // Brings the rooms in line with the offices; a room without its office fades out, then goes.
-export function syncRooms(rooms: Map<string, Room>, offices: House[], now: number): void {
+export function syncRooms(rooms: Map<string, Room>, offices: House[], now: number, quality: Quality): void {
   const seen = new Set<string>();
   for (const o of offices) {
     seen.add(o.key);
     let r = rooms.get(o.key);
     if (!r) {
-      r = createRoom(o, now);
+      r = createRoom(o, now, quality);
       rooms.set(o.key, r);
     }
     if (o.model !== r.office.model) r.tier = tierOf(parseModel(o.model).family);
@@ -230,7 +233,7 @@ function go(w: Walker, target: [number, number], seat: Seat | null, dt: number):
 }
 
 // Walks the character towards the station of its activity, and the helpers towards theirs.
-export function updateRoom(r: Room, dt: number, now: number, wall: number): void {
+export function updateRoom(r: Room, dt: number, now: number, wall: number, quality: Quality): void {
   const a = visualAct(r.office, wall);
   if (a.kind !== r.act.kind || a.variant !== r.act.variant) {
     r.act = a;
@@ -245,7 +248,7 @@ export function updateRoom(r: Room, dt: number, now: number, wall: number): void
   } else r.target = [st.x, st.y];
   const own = ownPlace(st);
   if (!go(r, r.target, own.seat, dt) && !st.wander) r.face = st.face;
-  updateHelpers(r, bodyAt({ ...own, x: r.target[0], y: r.target[1] }, r.tier.size), dt, now, wall);
+  updateHelpers(r, bodyAt({ ...own, x: r.target[0], y: r.target[1] }, r.tier.size), dt, now, wall, quality);
 }
 
 // A partner session's main agent, acted out like the house's own.
@@ -254,7 +257,7 @@ function partnerHelper(o: Office, wall: number): Helper {
 }
 
 // Helpers appear in the rune circle with sparks, walk to their spots, and leave the same way.
-function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: number): void {
+function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: number, quality: Quality): void {
   const size = helperSize(r.office.helpers.length);
   const place = helperPlaces(main);
   const members = [
@@ -292,7 +295,7 @@ function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: numbe
         leaving: false,
         gone: 0,
       });
-      poof(r.fx, x, y);
+      poof(r.fx, x, y, quality);
     }
   }
   for (const [id, s] of r.helpers) {
@@ -300,7 +303,7 @@ function updateHelpers(r: Room, main: Body, dt: number, now: number, wall: numbe
       if (go(s, RUG, null, dt)) continue;
       if (!s.gone) {
         s.gone = now;
-        poof(r.fx, s.x, s.y);
+        poof(r.fx, s.x, s.y, quality);
       }
       if (now - s.gone > HELPER_FADE_MS) r.helpers.delete(id);
     } else if (!go(s, [s.place.x, s.place.y], s.place.seat, dt)) s.face = s.place.face;

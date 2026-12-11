@@ -68,8 +68,9 @@ export function stepHelperParticles(r: Room, f: Frame): void {
       f.dt,
       x,
       y - 13 * size,
+      f.quality,
     );
-    stepParticles(s.fx, f.dt);
+    stepParticles(s.fx, f.dt, f.quality);
   }
 }
 
