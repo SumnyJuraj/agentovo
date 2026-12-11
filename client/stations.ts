@@ -50,7 +50,7 @@ const ST: Record<ActivityKind, Station> = {
   coding: PC,
   reading: { x: 1.75, y: 1.8, side: [3.2, 0.6], face: -1, pose: 'book', glasses: true },
   searching: { x: 1.8, y: 2.2, side: [4.2, 2.8], face: -1, pose: 'magnify', glasses: true },
-  web: { x: 3.65, y: 2.0, side: [5.1, 2.5], face: 1, pose: 'telescope', glasses: true },
+  web: { x: 2.45, y: 1.74, side: [3.9, 2.24], face: 1, pose: 'telescope', glasses: true },
   terminal: PC,
   planning: { x: 6.4, y: 1.6, side: [5.0, 2.8], face: 1, pose: 'chalk' },
   magic: { x: 8.4, y: 1.9, side: [7.0, 3.2], face: 1, pose: 'wand' },

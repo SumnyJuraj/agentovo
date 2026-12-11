@@ -311,10 +311,10 @@ function globe({ g, t }: Scene): void {
 }
 
 function telescope({ g }: Scene): void {
-  const top = P(4.75, 0.98, 37);
+  const top = P(3.55, 0.72, 37);
   g.strokeStyle = T('#8a5a35');
   g.lineWidth = 2.2;
-  for (const [fx, fy] of [P(4.73, 0.56), P(4.4, 1.28), P(5.1, 1.35)]) {
+  for (const [fx, fy] of [P(3.53, 0.3), P(3.2, 1.02), P(3.9, 1.09)]) {
     g.beginPath();
     g.moveTo(top[0], top[1]);
     g.lineTo(fx, fy);
@@ -324,10 +324,10 @@ function telescope({ g }: Scene): void {
     g.ellipse(fx, fy, 2.5, 1.2, 0, 0, TAU);
     g.fill();
   }
-  box(g, 4.59, 0.82, 36, 0.32, 0.32, 4, '#a87a2c');
-  const a = P(4.4, 1.7, 32);
-  const b = P(5.1, 0.26, 55);
-  const pivot = P(4.75, 0.98, 43.5);
+  box(g, 3.39, 0.56, 36, 0.32, 0.32, 4, '#a87a2c');
+  const a = P(3.2, 1.44, 32);
+  const b = P(3.9, 0, 55);
+  const pivot = P(3.55, 0.72, 43.5);
   g.strokeStyle = T('#795220');
   g.lineWidth = 2.2;
   g.lineCap = 'round';
@@ -456,7 +456,7 @@ type Piece = readonly [depth: number, draw: (s: Scene) => void, show?: (s: Scene
 const PIECES: Piece[] = [
   [2.1, bookshelf],
   [2.3, globe],
-  [5.8, telescope],
+  [4.34, telescope],
   [6.0, desk],
   [CHAIR.x + CHAIR.y, chairSeat],
   [CHAIR.x + CHAIR.y + 0.1, chairBack],
