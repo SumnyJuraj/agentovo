@@ -38,6 +38,31 @@
 
     <aside id="panel" class="panel"></aside>
 
+    <button
+      id="previous-room"
+      class="room-nav room-nav-prev"
+      type="button"
+      aria-label="Previous house"
+      aria-keyshortcuts="ArrowLeft"
+      hidden
+    >
+      <svg class="room-nav-icon" viewBox="0 0 16 16" width="24" height="24" fill="currentColor" aria-hidden="true">
+        <path d="M7 2h3v3H7v2H5v2h2v2h3v3H7v-2H5v-2H3V6h2V4h2z" />
+      </svg>
+    </button>
+    <button
+      id="next-room"
+      class="room-nav room-nav-next"
+      type="button"
+      aria-label="Next house"
+      aria-keyshortcuts="ArrowRight"
+      hidden
+    >
+      <svg class="room-nav-icon" viewBox="0 0 16 16" width="24" height="24" fill="currentColor" aria-hidden="true">
+        <path d="M7 2h3v3H7v2H5v2h2v2h3v3H7v-2H5v-2H3V6h2V4h2z" />
+      </svg>
+    </button>
+
     <div id="empty" class="overlay" hidden>
       <div class="card">
         <p>No agents yet. Start Claude Code and an island appears.</p>

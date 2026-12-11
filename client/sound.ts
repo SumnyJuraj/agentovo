@@ -1,17 +1,16 @@
 import type { Office } from '../shared/village.ts';
 import { waitingResidents } from './houses.ts';
 
-const LOOPS = ['typing'] as const;
-const CUES = ['waiting', 'done', 'arrive', 'leave'] as const;
-type Loop = (typeof LOOPS)[number];
-type Cue = (typeof CUES)[number];
+type Loop = 'typing';
+type Cue = 'waiting' | 'arrive' | 'leave';
 type Name = Loop | Cue;
+const LOOPS: readonly Loop[] = ['typing'];
+const CUES: readonly Cue[] = ['waiting', 'arrive', 'leave'];
 
 // Files in `client/public/sounds`.
 const FILES: Record<Name, string> = {
   typing: 'typing',
   waiting: 'chime-waiting',
-  done: 'done',
   arrive: 'helper-arrive',
   leave: 'helper-leave',
 };
@@ -21,7 +20,6 @@ const MASTER = 0.4;
 const LEVEL: Record<Name, number> = {
   typing: 0.25,
   waiting: 0.7,
-  done: 0.45,
   arrive: 0.35,
   leave: 0.3,
 };
@@ -73,7 +71,7 @@ const typing = (a: Office['activity']): boolean =>
   a.kind === 'coding' || (a.kind === 'terminal' && a.variant !== 'watch' && a.variant !== 'stop');
 
 // What the sounds react to in one snapshot.
-type Seen = { offices: Office[]; typing: boolean; waiting: Set<string>; done: Set<string>; helpers: Set<string> };
+type Seen = { offices: Office[]; typing: boolean; waiting: Set<string>; helpers: Set<string> };
 
 function see(offices: Office[]): Seen {
   const live = offices.filter((o) => !o.leaving);
@@ -81,11 +79,6 @@ function see(offices: Office[]): Seen {
     offices,
     typing: live.some((o) => typing(o.activity) || o.helpers.some((h) => typing(h.activity))),
     waiting: new Set(waitingResidents(offices).map(({ key, since }) => `${key}:${since}`)),
-    done: new Set(
-      live
-        .filter((o) => o.activity.kind === 'idle' && o.activity.variant === 'done')
-        .map((o) => `${o.key}:${o.activity.since}`),
-    ),
     helpers: new Set(live.flatMap((o) => o.helpers.map((h) => `${o.key}:${h.id}`))),
   };
 }
@@ -94,8 +87,7 @@ const added = (now: Set<string>, before: Set<string>): boolean => [...now].some(
 
 export type Sound = { update(offices: Office[], on: boolean): void };
 
-// The village's sounds through Web Audio: soft typing while anyone types, and short cues when an agent starts to
-// wait, finishes a turn, or a helper comes or goes.
+// The village's sounds through Web Audio: soft typing, a chime for waiting agents, and cues for helper movement.
 // Audio starts only after a click or key press, and pauses while the tab is hidden.
 export function createSound(): Sound {
   let ctx: AudioContext | null = null;
@@ -184,7 +176,6 @@ export function createSound(): Sound {
       loops.get('typing')?.gain.setTargetAtTime((now.typing ? 1 : 0) * LEVEL.typing, ctx.currentTime, FADE);
       if (!before || now === before) return;
       if (added(now.waiting, before.waiting)) cue('waiting');
-      if (added(now.done, before.done)) cue('done');
       if (added(now.helpers, before.helpers)) cue('arrive');
       if (added(before.helpers, now.helpers)) cue('leave');
     },
