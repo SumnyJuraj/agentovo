@@ -7,13 +7,9 @@ const label = z
   .transform((text) => text.slice(0, 500))
   .optional()
   .catch(undefined);
-const todoSchema = z.object({
-  content: z
-    .string()
-    .transform((text) => text.slice(0, 40))
-    .catch(''),
-  status: z.enum(['pending', 'in_progress', 'completed']).catch('pending'),
-});
+const todoText = z.string().transform((text) => text.slice(0, 40));
+const todoStatus = z.enum(['pending', 'in_progress', 'completed']).catch('pending');
+const todoSchema = z.object({ content: todoText.catch(''), status: todoStatus });
 export const toolInputSchema = z.object({
   file_path: label,
   filePath: label,
@@ -24,19 +20,22 @@ export const toolInputSchema = z.object({
   url: label,
   command: label,
   description: label,
-  todos: z
-    .array(todoSchema)
-    .transform((todos) => todos.slice(0, 7))
-    .optional()
-    .catch(undefined),
+  todos: z.array(todoSchema).optional().catch(undefined),
+  // `TaskUpdate` names its task by `taskId`; `deleted` removes it.
+  taskId: z.string().optional().catch(undefined),
+  subject: todoText.optional().catch(undefined),
+  status: z.enum(['pending', 'in_progress', 'completed', 'deleted']).optional().catch(undefined),
 });
 
 export type ToolInput = z.infer<typeof toolInputSchema>;
 
-const toolResponseSchema = z
+// `TaskCreate` and `TaskGet` answer with the task; a created task gets its id only here.
+const taskSchema = z.object({ id: z.string(), subject: todoText, status: todoStatus });
+export const toolResponseSchema = z
   .object({
     is_error: z.boolean().optional().catch(undefined),
     interrupted: z.boolean().optional().catch(undefined),
+    task: taskSchema.optional().catch(undefined),
   })
   .optional()
   .catch(undefined);
