@@ -47,6 +47,12 @@ async function readSession(file: string): Promise<RegistryFile | undefined> {
   }
 }
 
+// `shell` is a session between turns while a background shell of it runs.
+function sessionStatus(status: string | undefined): SessionInfo['status'] {
+  if (status === undefined || status === 'idle' || status === 'shell') return 'idle';
+  return status === 'waiting' ? 'waiting' : 'busy';
+}
+
 function toSession(file: RegistryFile, parentPid: number | undefined): RegistrySession {
   return {
     pid: file.pid,
@@ -54,8 +60,7 @@ function toSession(file: RegistryFile, parentPid: number | undefined): RegistryS
     // A derived name is the folder name plus a suffix; only a name the person or the app chose counts.
     name: file.nameSource === 'derived' ? '' : (file.name ?? ''),
     desktop: file.entrypoint === 'claude-desktop',
-    status:
-      file.status === undefined || file.status === 'idle' ? 'idle' : file.status === 'waiting' ? 'waiting' : 'busy',
+    status: sessionStatus(file.status),
     cwd: file.cwd,
     startedAt: file.startedAt,
   };
