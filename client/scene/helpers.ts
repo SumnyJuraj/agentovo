@@ -58,19 +58,18 @@ export function helperItems(g: Ctx, r: Room, f: Frame): Item[] {
 
 // Emits and advances helper particles.
 export function stepHelperParticles(r: Room, f: Frame): void {
-  const sparks = !f.light;
   for (const s of r.helpers.values()) {
     const pos = stance(s, s.tier);
     const [x, y] = pos.at;
     const size = CHAR_SCALE * s.tier.size * pos.size;
     emitters(
       s.fx,
-      { act: s.helper.activity, walking: s.walking, face: s.face, asleep: rests(s), tier: s.tier.lvl, sparks },
+      { act: s.helper.activity, walking: s.walking, face: s.face, asleep: rests(s), tier: s.tier.lvl },
       f.dt,
       x,
       y - 13 * size,
     );
-    stepParticles(s.fx, f.dt, sparks);
+    stepParticles(s.fx, f.dt);
   }
 }
 

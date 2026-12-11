@@ -29,7 +29,6 @@ export type Frame = {
   cacheSky: Sky;
   cacheKey: string;
   gliding: boolean;
-  light: boolean;
 };
 
 // The rock, the walls and the island's edges in room pixels: the area of the cached layers and of a click.
@@ -109,27 +108,11 @@ function blit(g: Ctx, c: OffscreenCanvas, px: number): void {
   g.drawImage(c, AREA.x, AREA.y, c.width / px, c.height / px);
 }
 
-// Room glows and spark particles in one `'lighter'` batch; light mode keeps only active highlights.
+// Room glows and spark particles in one `'lighter'` batch.
 function drawAdditive(g: Ctx, r: Room, f: Frame, portal: number): void {
   const a = r.act;
   const { night } = f.sky;
   const lit = 1 - 0.9 * r.dark;
-  if (f.light) {
-    const activeScreen = (a.kind === 'coding' || a.kind === 'terminal') && lit > 0.03;
-    const activePortal = a.kind === 'magic';
-    if (!activeScreen && !activePortal) return;
-    withLighter(g, () => {
-      if (activeScreen) {
-        const [mx, my] = P(0.4, 5.3, 64);
-        glow(g, mx, my, 40, a.kind === 'terminal' ? '#5dff9a' : '#7fc8ff', 0.45 * lit);
-      }
-      if (activePortal) {
-        const [qx, qy] = P(9.1, 0, 40);
-        glow(g, qx, qy, 50, '#b48cff', 0.15 + portal * 0.4);
-      }
-    });
-    return;
-  }
   withLighter(g, () => {
     const lamp = (0.18 + 0.5 * night) * lit;
     const [lx, ly] = P(8.7, 5.35, 30);
@@ -167,7 +150,7 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   const built = layers(r, f, px);
   const portal = a.kind === 'magic' ? 1 : 0.1;
 
-  if (!f.light) drawIslandGlow(g, night);
+  drawIslandGlow(g, night);
   drawUndersideLive(g, r.decor.rock, t, night);
   if (built) blit(g, built.back, built.px);
   else drawBack(g, r, f.sky);
@@ -236,15 +219,8 @@ export function drawOffice(g: Ctx, r: Room, f: Frame, px: number): void {
   const headX = cx;
   const headY = cy - (charTop(k) + (k.lvl >= 4 ? 7 * (1 - ch.sit) : 0) + 4) * cs;
   const lift = 13 * cs;
-  const sparks = !f.light;
-  emitters(
-    r.fx,
-    { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl, sparks },
-    dt,
-    headX,
-    cy - lift,
-  );
-  stepParticles(r.fx, dt, sparks);
+  emitters(r.fx, { act: a, walking: r.walking, face: r.face, asleep: resting, tier: k.lvl }, dt, headX, cy - lift);
+  stepParticles(r.fx, dt);
   stepHelperParticles(r, f);
 
   drawAdditive(g, r, f, portal);

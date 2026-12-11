@@ -11,7 +11,7 @@ import { WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
 import { AREA, drawOffice, type Frame } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
-import { createSettings, grouping, idleHouses, lightMode, sound } from './settings.ts';
+import { createSettings, grouping, idleHouses, sound } from './settings.ts';
 import { createSound } from './sound.ts';
 import { describe } from './words.ts';
 
@@ -38,7 +38,7 @@ let height = 0;
 let dpr = 1;
 let panelWidth = 0;
 function resize(): void {
-  dpr = Math.min(window.devicePixelRatio || 1, lightMode.value === 'on' ? 1 : 2);
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
   width = innerWidth;
   height = innerHeight;
   canvas.width = width * dpr;
@@ -72,9 +72,6 @@ grouping.onChange(() => {
 });
 idleHouses.onChange(() => {
   layoutDirty = true;
-});
-lightMode.onChange(() => {
-  resize();
 });
 
 function startDemo(): void {
@@ -347,11 +344,6 @@ function hasFadingRooms(): boolean {
 
 function frame(now: number): void {
   if (document.hidden) return;
-  const isLight = lightMode.value === 'on';
-  if (isLight && now - last < 1000 / 30) {
-    requestAnimationFrame(frame);
-    return;
-  }
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -406,11 +398,10 @@ function frame(now: number): void {
     cacheSky: skyAt(step / CACHE_STEPS_PER_HOUR),
     cacheKey: String(step),
     gliding,
-    light: isLight,
   };
 
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawSky(g, t, width, height, sky, isLight);
+  drawSky(g, t, width, height, sky);
 
   const placements: Placement[] = [];
   for (const r of drawOrder()) {

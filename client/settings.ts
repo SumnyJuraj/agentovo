@@ -49,16 +49,10 @@ export const sound = choice('sound', 'Sound', [
   ['on', 'On'],
 ]);
 
-export const lightMode = choice('lightMode', 'Light mode', [
-  ['off', 'Off'],
-  ['on', 'On'],
-]);
-
 const SETTINGS: readonly { setting: Choice<string>; inline: boolean }[] = [
   { setting: grouping, inline: false },
   { setting: idleHouses, inline: false },
   { setting: sound, inline: true },
-  { setting: lightMode, inline: true },
 ];
 
 export type Settings = { toggle(open?: boolean): void; readonly open: boolean };

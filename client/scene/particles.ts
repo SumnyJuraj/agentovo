@@ -41,14 +41,14 @@ function particleAlpha(p: Live): [number, number] {
   return [k, k < 0.15 ? k / 0.15 : 1 - ((k - 0.15) / 0.85) ** 2];
 }
 
-// Advances all particles in `fx`, removing expired ones and sparks when `sparks` is false.
-export function stepParticles(fx: Fx, dt: number, sparks: boolean): void {
+// Advances all particles in `fx`, removing expired ones.
+export function stepParticles(fx: Fx, dt: number): void {
   const ps = fx.particles;
   for (let i = ps.length - 1; i >= 0; i--) {
     const p = ps[i];
     if (!p) continue;
     p.age += dt;
-    if (p.age >= p.life || (!sparks && p.type === 'spark')) {
+    if (p.age >= p.life) {
       ps.splice(i, 1);
       continue;
     }
@@ -132,13 +132,12 @@ export type Emitter = {
   face: number;
   asleep: boolean;
   tier: number;
-  sparks: boolean;
 };
 
 // Effects per model look and per activity. (hx, hy) is the middle of the character's body.
 export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number): void {
   const r = Math.random;
-  if (e.sparks && e.tier >= 4 && every(fx, 'ember', dt, 0.09)) {
+  if (e.tier >= 4 && every(fx, 'ember', dt, 0.09)) {
     const color = r() < 0.6 ? '#ffb347' : '#ff6a2a';
     emit(fx, {
       type: 'spark',
@@ -151,7 +150,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color,
     });
   }
-  if (e.sparks && e.tier === 3 && every(fx, 'ember', dt, 0.4)) {
+  if (e.tier === 3 && every(fx, 'ember', dt, 0.4)) {
     emit(fx, { type: 'spark', x: hx + (r() - 0.5) * 20, y: hy - 4, vy: -14, life: 1.1, size: 1.1, color: '#ff8a4a' });
   }
   if (e.act.kind === 'idle' && e.act.variant === 'celebrate' && every(fx, 'confetti', dt, 0.05)) {
@@ -198,7 +197,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
     });
   }
   if (kind === 'reading' && variant === 'image') {
-    if (e.sparks && every(fx, 'view', dt, 0.3)) {
+    if (every(fx, 'view', dt, 0.3)) {
       const [ex, ey] = P(9.3, 3.75, 34);
       emit(fx, {
         type: 'spark',
@@ -212,22 +211,20 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
     }
   } else if ((kind === 'reading' || kind === 'searching') && every(fx, 'read', dt, 0.45)) {
     const search = kind === 'searching';
-    if (!search || e.sparks) {
-      const text = pick([...'abcxyz?']) ?? '?';
-      emit(fx, {
-        type: search ? 'spark' : 'text',
-        text,
-        x: hx + (r() - 0.5) * 20,
-        y: hy + 10,
-        vx: (r() - 0.5) * 6,
-        vy: -14,
-        life: 1.6,
-        size: search ? 2.2 : 6,
-        color: search ? '#fff3a0' : '#8a6c9a',
-      });
-    }
+    const text = pick([...'abcxyz?']) ?? '?';
+    emit(fx, {
+      type: search ? 'spark' : 'text',
+      text,
+      x: hx + (r() - 0.5) * 20,
+      y: hy + 10,
+      vx: (r() - 0.5) * 6,
+      vy: -14,
+      life: 1.6,
+      size: search ? 2.2 : 6,
+      color: search ? '#fff3a0' : '#8a6c9a',
+    });
   }
-  if (e.sparks && kind === 'web' && every(fx, 'web', dt, 0.35)) {
+  if (kind === 'web' && every(fx, 'web', dt, 0.35)) {
     const [bx, by] = variant === 'fetch' ? P(2.42, 0.92, 52) : P(4.35, 0.6, 76);
     const color = r() < 0.5 ? '#bfe3ff' : '#fff3a0';
     emit(fx, {
@@ -270,7 +267,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color: '#ffffff',
     });
   }
-  if (e.sparks && kind === 'magic' && every(fx, 'magic', dt, 0.12)) {
+  if (kind === 'magic' && every(fx, 'magic', dt, 0.12)) {
     const [px, py] = P(9.1, 0, 42);
     const ang = r() * TAU;
     const color = r() < 0.5 ? '#d7b8ff' : '#9ff3ee';
@@ -285,7 +282,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       color,
     });
   }
-  if (e.sparks && kind === 'summon' && every(fx, 'summon', dt, 0.15)) {
+  if (kind === 'summon' && every(fx, 'summon', dt, 0.15)) {
     const ang = r() * TAU;
     const [cx, cy] = P(5 + Math.cos(ang) * 1.75, 5.4 + Math.sin(ang) * 1.75);
     emit(fx, { type: 'spark', x: cx, y: cy, vy: -20 - r() * 10, life: 1.5, size: 1.6, color: '#d7b8ff' });
@@ -328,7 +325,7 @@ export function emitters(fx: Fx, e: Emitter, dt: number, hx: number, hy: number)
       });
     }
   }
-  if (e.sparks && kind === 'thinking' && every(fx, 'think', dt, 0.28)) {
+  if (kind === 'thinking' && every(fx, 'think', dt, 0.28)) {
     const ang = r() * TAU;
     emit(fx, {
       type: 'spark',
