@@ -41,18 +41,23 @@ type Connection = 'connecting' | 'open' | 'closed';
 type Hud = {
   place(list: Placement[], room: { top: number; bottom: number }): void;
   update(offices: Office[], focus: House | null, wall: WallMs): void;
+  showNavigation(visible: boolean): void;
   setConnection(c: Connection): void;
 };
 
-export function createHud(onDemo: () => void): Hud {
+export function createHud(onDemo: () => void, onNavigate: (step: -1 | 1) => void): Hud {
   const tags = new Map<string, Tag>();
   const layer = byId('tags', HTMLElement);
   const waiting = byId('waiting', HTMLElement);
   const empty = byId('empty', HTMLElement);
   const conn = byId('conn', HTMLElement);
   const panel = byId('panel', HTMLElement);
+  const previous = byId('previous-room', HTMLButtonElement);
+  const next = byId('next-room', HTMLButtonElement);
 
   byId('demo', HTMLElement).addEventListener('click', onDemo);
+  previous.addEventListener('click', () => onNavigate(-1));
+  next.addEventListener('click', () => onNavigate(1));
 
   function tagFor(o: Office): Tag {
     const hit = tags.get(o.key);
@@ -154,6 +159,11 @@ export function createHud(onDemo: () => void): Hud {
       empty.hidden = offices.length > 0;
       panel.classList.toggle('open', focus !== null);
       if (focus) renderPanel(panel, focus, wall);
+    },
+
+    showNavigation(visible) {
+      previous.hidden = !visible;
+      next.hidden = !visible;
     },
 
     setConnection(c) {

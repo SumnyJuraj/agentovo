@@ -109,7 +109,7 @@ export function renderPanel(panel: HTMLElement, o: House, wall: WallMs): void {
       row.prepend(el('b', '', `${h.type || 'helper'} `));
       return row;
     });
-    parts.push(section('Helpers', ...rows));
+    parts.push(section('Little helpers', ...rows));
   }
 
   panel.replaceChildren(...parts);

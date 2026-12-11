@@ -10,7 +10,7 @@ import { QUALITY } from './quality.ts';
 import { isResting, type Room, roomActivity, roomAlpha, syncRooms, updateRoom } from './rooms.ts';
 import { light } from './scene/color.ts';
 import { setEssentialGlowsOnly } from './scene/glow.ts';
-import { WH } from './scene/iso.ts';
+import { M, N, P, WH } from './scene/iso.ts';
 import { clamp, ease, lerp } from './scene/math.ts';
 import { AREA, drawOffice, type Frame, stepOfficeParticles } from './scene/office.ts';
 import { drawSky, skyAt } from './scene/sky.ts';
@@ -62,7 +62,7 @@ let frameNow = perfTime(performance.now());
 
 let order = loadOrder();
 
-const hud = createHud(startDemo);
+const hud = createHud(startDemo, navigate);
 const settings = createSettings();
 const audio = createSound();
 
@@ -151,6 +151,7 @@ function connect(): void {
 // Cached layout: big islands in the grid, resting ones in the idle row or hidden, each with its target spot.
 let gridKeys: string[] = [];
 let rowKeys: string[] = [];
+let navigationKeys: string[] = [];
 let rowSet = new Set<string>();
 let hidden = new Set<string>();
 const targets = new Map<string, Spot>();
@@ -172,6 +173,8 @@ function layOut(): void {
   const resting = mode === 'show' ? [] : sorted.filter((r) => isResting(r) && !(mode === 'hide' && r.key === cam.key));
   gridKeys = sorted.filter((r) => !resting.includes(r)).map((r) => r.key);
   rowKeys = mode === 'row' ? resting.map((r) => r.key) : [];
+  navigationKeys = [...gridKeys, ...rowKeys].filter((key) => rooms.get(key)?.gone === null);
+  hud.showNavigation(cam.key !== null && navigationKeys.length > 1);
   rowSet = new Set(rowKeys);
   hidden = new Set(mode === 'hide' ? resting.map((r) => r.key) : []);
   for (const key of hidden) {
@@ -233,9 +236,42 @@ function drawOrder(): Room[] {
   return orderedRooms;
 }
 
-// The island under a point on the screen, topmost first.
+// The wall and grass slab edges define the focused room's clickable outline.
+const wallBack = -0.4;
+const slabBase = -16;
+const roomOutline = new Path2D();
+for (const [i, [x, y]] of [
+  P(wallBack, wallBack, WH),
+  P(N, wallBack, WH),
+  P(N, wallBack),
+  P(N + M, -M),
+  P(N + M, -M, slabBase),
+  P(N + M, N + M, slabBase),
+  P(-M, N + M, slabBase),
+  P(-M, N + M),
+  P(wallBack, N),
+  P(wallBack, N, WH),
+].entries()) {
+  if (i === 0) roomOutline.moveTo(x, y);
+  else roomOutline.lineTo(x, y);
+}
+roomOutline.closePath();
+
+const roomBob = (r: Room) => Math.sin((frameNow / 1000) * 0.6 + r.decor.phase) * 4;
+const roomRise = (r: Room) => (1 - ease(clamp((frameNow - r.born) / 900, 0, 1))) * 60;
+
 function hit(x: number, y: number): Room | null {
   const [wx, wy] = toWorld(x, y);
+  if (cam.key !== null) {
+    const r = rooms.get(cam.key);
+    const p = r?.spot;
+    if (!r || !p) return null;
+    g.save();
+    g.resetTransform();
+    const inside = g.isPointInPath(roomOutline, (wx - p.x) / p.s, (wy - p.y) / p.s - roomBob(r) - roomRise(r));
+    g.restore();
+    return inside ? r : null;
+  }
   const list = drawOrder();
   for (let i = list.length - 1; i >= 0; i--) {
     const r = list[i];
@@ -264,7 +300,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   if (!press) {
-    canvas.style.cursor = hit(e.clientX, e.clientY) ? 'pointer' : '';
+    const key = hit(e.clientX, e.clientY)?.key ?? null;
+    canvas.style.cursor = cam.key ? (key === cam.key ? '' : 'zoom-out') : key ? 'pointer' : '';
     return;
   }
   const draggable = cam.key === null && view.zoomed === 0 && gridKeys.includes(press.key);
@@ -294,6 +331,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerup', (e) => {
+  if (e.button !== 0) return;
   const was = press;
   press = null;
   canvas.style.cursor = '';
@@ -303,13 +341,22 @@ canvas.addEventListener('pointerup', (e) => {
     return;
   }
   const key = hit(e.clientX, e.clientY)?.key ?? null;
-  if (key !== cam.key) focus(key);
+  if (key !== cam.key) focus(cam.key === null ? key : null);
 });
 
 canvas.addEventListener('pointercancel', () => {
   if (press?.moved) orderDirty = true;
   press = null;
 });
+
+function navigate(step: -1 | 1): boolean {
+  if (cam.key === null || navigationKeys.length < 2) return false;
+  const i = navigationKeys.indexOf(cam.key);
+  const next = navigationKeys[(i + step + navigationKeys.length) % navigationKeys.length];
+  if (i < 0 || !next) return false;
+  focus(next);
+  return true;
+}
 
 addEventListener('keydown', (e) => {
   if (e.key === ',') {
@@ -321,13 +368,9 @@ addEventListener('keydown', (e) => {
     else focus(null);
     return;
   }
-  if (e.target instanceof HTMLInputElement && e.target.type === 'radio') return;
-  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-  if (!step || !cam.key) return;
-  const keys = [...gridKeys, ...rowKeys];
-  const i = keys.indexOf(cam.key);
-  const next = keys[(i + step + keys.length) % keys.length];
-  if (next) focus(next);
+  if (e.target instanceof Element && e.target.closest('#settings')) return;
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowDown') && navigate(1)) e.preventDefault();
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowUp') && navigate(-1)) e.preventDefault();
 });
 
 // The sign sits above the walls, the info line under the rock.
@@ -434,8 +477,8 @@ function frame(timestamp: number): void {
     const lit =
       r.key === cam.key || (cam.key === null && r.key === cam.fromKey) ? 1 : r.key === cam.fromKey ? 1 - e : 0;
     const alpha = roomAlpha(r, now) * (1 - view.zoomed * (1 - DIM) * (1 - lit));
-    const rise = (1 - ease(clamp((now - r.born) / 900, 0, 1))) * 60;
-    const bob = Math.sin(t * 0.6 + r.decor.phase) * 4;
+    const rise = roomRise(r);
+    const bob = roomBob(r);
     const s = p.s * view.z;
     const x = p.x * view.z + view.x;
     const y = (p.y + bob * p.s) * view.z + view.y;

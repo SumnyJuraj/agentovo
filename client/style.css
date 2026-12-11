@@ -6,6 +6,7 @@
   --wood-edge: #6b4226;
   --wood-depth: #5a361e;
   --wood-letter: #fff4e2;
+  --panel-width: min(340px, 42vw);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -57,6 +58,7 @@ canvas#scene {
 }
 
 .gear,
+.room-nav,
 .settings-head {
   color: var(--wood-letter);
   background:
@@ -64,11 +66,9 @@ canvas#scene {
     linear-gradient(var(--wood-face, #8b5a39), #71472e);
 }
 
-.gear {
+.gear,
+.room-nav {
   position: fixed;
-  top: 12px;
-  left: 12px;
-  z-index: 7;
   display: grid;
   place-items: center;
   width: 44px;
@@ -83,11 +83,33 @@ canvas#scene {
   cursor: pointer;
 }
 
-.gear:hover {
+.gear {
+  top: 12px;
+  left: 12px;
+  z-index: 7;
+}
+
+.room-nav {
+  top: 50%;
+  translate: 0 -50%;
+  z-index: 5;
+}
+
+.room-nav-prev {
+  left: 12px;
+}
+
+.room-nav-next {
+  right: calc(var(--panel-width) + 24px);
+}
+
+.gear:hover,
+.room-nav:hover {
   --wood-face: #986240;
 }
 
 .gear:active,
+.room-nav:active,
 .gear[aria-expanded="true"] {
   transform: translateY(2px);
   box-shadow:
@@ -95,14 +117,20 @@ canvas#scene {
     0 1px 0 var(--wood-depth);
 }
 
-.gear:focus-visible {
+.gear:focus-visible,
+.room-nav:focus-visible {
   outline: 2px solid var(--wood-letter);
   outline-offset: 1px;
   box-shadow: 0 0 0 5px var(--ink);
 }
 
-.gear-icon {
+.gear-icon,
+.room-nav-icon {
   filter: drop-shadow(0 1px 0 var(--wood-depth));
+}
+
+.room-nav-next .room-nav-icon {
+  scale: -1 1;
 }
 
 .settings {
@@ -328,7 +356,7 @@ canvas#scene {
   top: 52px;
   right: 12px;
   bottom: 12px;
-  width: min(340px, 42vw);
+  width: var(--panel-width);
   padding: 14px 18px;
   overflow: auto;
   border-radius: 14px;
