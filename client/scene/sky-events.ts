@@ -77,7 +77,6 @@ const whale: Draw = (g, p, t, tone) => {
   g.beginPath();
   g.arc(24, -2, 1.5, 0, TAU);
   g.fill();
-  // A spout now and then.
   const spout = (t * 0.35 + p) % 1;
   if (spout < 0.3) {
     g.fillStyle = tone.haze('#ffffff', 0.7 * (1 - spout / 0.3));

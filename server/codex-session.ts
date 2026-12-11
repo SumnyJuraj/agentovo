@@ -3,8 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 
-const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
-const indexFile = path.join(codexHome, 'session_index.jsonl');
 const maxBytes = 64 * 1024;
 const titleSchema = z.object({ id: z.string(), thread_name: z.string() });
 const rolloutSchema = z.object({
@@ -38,6 +36,8 @@ function readLine<T>(schema: z.ZodType<T>, line: string): T | undefined {
 }
 
 export async function codexSession(sessionId: string, transcript: string | undefined) {
+  const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+  const indexFile = path.join(codexHome, 'session_index.jsonl');
   const relative = transcript ? path.relative(codexHome, transcript) : '';
   const rollout = transcript && relative.startsWith(`sessions${path.sep}`) ? readChunk(transcript, false) : '';
   const [lines, header] = await Promise.all([readChunk(indexFile, true), rollout]);

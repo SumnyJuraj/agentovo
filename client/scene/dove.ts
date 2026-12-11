@@ -70,7 +70,6 @@ export function drawDove(g: Ctx, k: number, hand: Pt, t: number): void {
   }
   drawBird(g, x, y, t, flip);
   if (k < IN) {
-    // The letter it carries.
     g.fillStyle = '#fffaf0';
     g.fillRect(x - 3, y + 3, 7, 5);
     g.fillStyle = '#e0435a';

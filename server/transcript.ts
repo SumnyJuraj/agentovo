@@ -1,8 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import type { Effort } from '../shared/village.ts';
+import { type Effort, effortSchema } from '../shared/village.ts';
 import { claudeDir } from './claude-dir.ts';
+import { hasErrorCode } from './errors.ts';
 
 const tailBytes = 64 * 1024;
 
@@ -11,7 +12,7 @@ const lineSchema = z.looseObject({
   type: z.string(),
   timestamp: z.string().optional(),
   isSidechain: z.boolean().optional(),
-  effort: z.string().optional(),
+  effort: effortSchema.optional().catch(undefined),
   message: z.looseObject({ model: z.string().optional() }).optional(),
 });
 
@@ -19,7 +20,7 @@ export type TranscriptLine = z.infer<typeof lineSchema>;
 
 // Where Claude Code keeps a session's transcript: its start folder with every character outside [A-Za-z0-9] as `-`.
 export function transcriptPath(cwd: string, sessionId: string): string {
-  return path.join(claudeDir, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
+  return path.join(claudeDir(), 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${sessionId}.jsonl`);
 }
 
 // Reads the lines appended to a transcript since the last read. The first read, a truncated file or a jump larger
@@ -34,7 +35,8 @@ export function transcriptReader(file: string): TranscriptReader {
     let handle: fs.FileHandle;
     try {
       handle = await fs.open(file, 'r');
-    } catch {
+    } catch (error) {
+      if (!hasErrorCode(error, 'ENOENT')) console.warn(`Cannot open transcript ${file}`, error);
       return [];
     }
     try {
@@ -72,8 +74,6 @@ function parseLine(text: string): TranscriptLine[] {
   }
 }
 
-const efforts: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
-
 // The model and effort of the session's last answer. A model without effort settings answers with no `effort`.
 export type Answer = { model: string; effort: Effort | null; at: number };
 
@@ -81,7 +81,7 @@ export function lastAnswer(lines: TranscriptLine[]): Answer | undefined {
   for (const line of lines.toReversed()) {
     const model = line.message?.model;
     if (line.type !== 'assistant' || line.isSidechain || !model || model === '<synthetic>' || !line.timestamp) continue;
-    const effort = efforts.find((level) => level === line.effort) ?? null;
+    const effort = line.effort ?? null;
     return { model, effort, at: Date.parse(line.timestamp) };
   }
   return undefined;
