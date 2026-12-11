@@ -139,4 +139,6 @@ npm run dev
 
 The server registers the plugins through the vendor CLIs and opens the village at `http://127.0.0.1:47321`. Review and trust the Agentovo hooks once in Codex `/hooks` or desktop **Settings > Hooks**. Antigravity offices fade after 30 minutes without hook events.
 
+Claude Code sessions also show without the plugin (sessions started before it, or with it removed): Agentovo reads Claude Code's session list and transcripts. The plugin makes them react sooner and tells which subagent waits for permission.
+
 Run `npm run unhook` to remove Agentovo from the installed agent CLIs.
