@@ -4,7 +4,7 @@ import { clamp, lerp, TAU } from './math.ts';
 import type { Sky } from './sky.ts';
 
 // Colors of one frame: far things take on the haze of the sky.
-type Tone = { haze: (c: string, a?: number) => string; night: number };
+type Tone = { haze: (c: string, a?: number) => string };
 
 // One drawing at the origin, facing right, at size 1. `p` runs from 0 to 1 over the event,
 // `t` is the clock in seconds.
@@ -135,43 +135,6 @@ const birds: Draw = (g, _p, t, tone) => {
   g.stroke();
 };
 
-const ship: Draw = (g, _p, t, tone) => {
-  g.translate(0, Math.sin(t * 0.9) * 2.5);
-  g.rotate(Math.sin(t * 0.7) * 0.05);
-  const flap = Math.sin(t * 3) * 4;
-  g.fillStyle = tone.haze('#f5efe0', 0.9);
-  g.beginPath();
-  g.moveTo(-6, 2);
-  g.quadraticCurveTo(-14, -6 + flap, -22, -2 + flap);
-  g.quadraticCurveTo(-14, 2, -6, 4);
-  g.fill();
-  g.strokeStyle = tone.haze('#5a3a26');
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(0, 0);
-  g.lineTo(0, -24);
-  g.stroke();
-  g.fillStyle = tone.haze('#fbf3dd');
-  g.beginPath();
-  g.moveTo(1, -22);
-  g.quadraticCurveTo(11, -14, 1, -4);
-  g.fill();
-  g.beginPath();
-  g.moveTo(-1, -20);
-  g.quadraticCurveTo(-9, -13, -1, -6);
-  g.fill();
-  g.fillStyle = tone.haze('#d0543f');
-  g.fillRect(0, -27, 6, 3);
-  g.fillStyle = tone.haze('#7a4a2c');
-  g.beginPath();
-  g.moveTo(-18, -1);
-  g.lineTo(18, -1);
-  g.quadraticCurveTo(14, 7, 0, 7);
-  g.quadraticCurveTo(-14, 7, -18, -1);
-  g.fill();
-  if (tone.night > 0.3) glow(g, 15, -4, 10, '#ffcf7a', tone.night * 0.8);
-};
-
 const witch: Draw = (g, p, t, tone) => {
   g.translate(0, Math.sin(t * 4) * 1.5);
   glow(g, 0, -6, 26, '#cfd8ff', 0.25);
@@ -251,7 +214,6 @@ const KINDS: Kind[] = [
   { night: [0, 0.45], seconds: 16, path: across(0.3, 0.25, 0.02), draw: whale },
   { night: [0, 0.45], seconds: 14, path: drift(0.18, -0.08, 0.32, 0.25), draw: balloon },
   { night: [0, 0.35], seconds: 10, path: across(0.28, 0.3, 0.015), draw: birds },
-  { night: [0, 1], seconds: 16, path: drift(0.25, -0.02, 0.3, 0.25), draw: ship },
   { night: [0.6, 1], seconds: 8, path: across(0.28, 0.3, 0.04), draw: witch },
   { night: [0.35, 1], seconds: 14, path: drift(0.06, -0.3, 0.7, 0.1), draw: lanterns },
   { night: [0.7, 1], seconds: 4, path: drift(0, 0, 0.1, 0.15), draw: stars },
@@ -298,7 +260,6 @@ export function drawSkyEvent(g: CanvasRenderingContext2D, t: number, w: number, 
   const haze = sky.colors[1];
   const tone: Tone = {
     haze: (c, a = 1) => rgba(mix(c, haze, 0.25 + sky.night * 0.15), a),
-    night: sky.night,
   };
   g.save();
   g.globalAlpha = clamp(Math.min(p, 1 - p) / 0.12, 0, 1);
